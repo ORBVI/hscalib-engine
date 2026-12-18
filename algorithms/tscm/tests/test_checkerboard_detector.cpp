@@ -6,6 +6,7 @@
 #include "synthetic_scene.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <random>
@@ -24,6 +25,22 @@ void Expect(bool condition, const char* what, double value = 0) {
 int main() {
     using namespace tscm;
     using namespace tscm::synthetic;
+    {
+        // GridIrregularity on a regular 11 x 8 grid with 20 px spacing: an end corner moved
+        // outward along its row by 1.5 spacings deviates by 1.5 spacings of its neighbours.
+        // (Measured against its own, stretched spacing it would read 30 / 50 = 0.6.)
+        std::vector<cv::Point2d> grid;
+        for (int r = 0; r < 8; ++r)
+            for (int c = 0; c < 11; ++c) grid.emplace_back(100 + 20 * c, 100 + 20 * r);
+        Expect(GridIrregularity(grid, 11, 8) < 1e-12, "regular grid", GridIrregularity(grid, 11, 8));
+        grid[0].x -= 30;
+        Expect(std::abs(GridIrregularity(grid, 11, 8) - 1.5) < 1e-12, "end corner deviation in spacings",
+               GridIrregularity(grid, 11, 8));
+        grid[0].x += 30;
+        grid[10 + 11 * 3].x += 30;  // last corner of row 3, outward
+        Expect(std::abs(GridIrregularity(grid, 11, 8) - 1.5) < 1e-12, "far end corner deviation",
+               GridIrregularity(grid, 11, 8));
+    }
     const Rig rig = StationARig();
     const BoardSpec spec;
     std::mt19937 random(7);
@@ -84,14 +101,22 @@ int main() {
                                                            corners[u * spec.columns + v]));
                     Expect(diff < 1e-9, "findCorner order equals DetectCheckerboard", diff);
                 }
-                // A single displaced corner is reported as an irregular grid.
+                // A single corner displaced by 1.5 corner spacings is reported as an irregular
+                // grid. The displacement is scaled to this board's spacing, so the check does
+                // not depend on which board happens to be detected first.
+                const auto at = [&](int r, int c) { return corners[r * spec.columns + c]; };
+                const double spacing = std::max({cv::norm(at(1, 3) - at(1, 2)), cv::norm(at(1, 4) - at(1, 3)),
+                                                 cv::norm(at(1, 3) - at(0, 3)), cv::norm(at(2, 3) - at(1, 3)),
+                                                 cv::norm(at(0, 1) - at(0, 0)), cv::norm(at(1, 0) - at(0, 0))});
+                const cv::Point2d row_dir = (at(1, 4) - at(1, 2)) / cv::norm(at(1, 4) - at(1, 2));
                 std::vector<cv::Point2d> displaced = corners;
-                displaced[spec.columns + 3] += cv::Point2d(0, 12);
+                displaced[spec.columns + 3] += 1.5 * spacing * cv::Point2d(-row_dir.y, row_dir.x);
                 Expect(GridIrregularity(displaced, spec.columns, spec.rows) > 0.8,
                        "displaced corner is irregular",
                        GridIrregularity(displaced, spec.columns, spec.rows));
+                const cv::Point2d outward = (at(0, 0) - at(1, 1)) / cv::norm(at(0, 0) - at(1, 1));
                 displaced = corners;
-                displaced[0] += cv::Point2d(-5, -10);
+                displaced[0] += 1.5 * spacing * outward;
                 Expect(GridIrregularity(displaced, spec.columns, spec.rows) > 0.8,
                        "displaced end corner is irregular",
                        GridIrregularity(displaced, spec.columns, spec.rows));

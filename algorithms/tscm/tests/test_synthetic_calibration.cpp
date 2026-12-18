@@ -25,7 +25,7 @@ int main() {
     std::mt19937 random(20261218);
     const int pose_count = std::getenv("TSCM_TEST_POSES") ? std::atoi(std::getenv("TSCM_TEST_POSES")) : 160;
     const auto poses = BoardPoses(rig, spec, pose_count, random);
-    std::normal_distribution<double> noise(0.0, 0.3);  // px, about what real detections show
+    const auto noise = [](std::mt19937& r) { return Normal(r, 0.3); };  // px, about what real detections show
 
     std::vector<CameraData> cameras(4);
     for (int c = 0; c < 4; ++c) {

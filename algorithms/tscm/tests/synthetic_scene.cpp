@@ -57,9 +57,21 @@ bool ProjectCorners(const Rig& rig, int camera, const Pose& rig_board, const Boa
     return true;
 }
 
+double Uniform01(std::mt19937& random) {
+    const double high = static_cast<double>(random() >> 5);  // 27 bits
+    const double low = static_cast<double>(random() >> 6);   // 26 bits
+    return (high * 67108864.0 + low) / 9007199254740992.0;
+}
+
+double Normal(std::mt19937& random, double sigma) {
+    const double u1 = 1.0 - Uniform01(random);  // (0, 1]
+    const double u2 = Uniform01(random);
+    return sigma * std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);
+}
+
 std::vector<Pose> BoardPoses(const Rig& rig, const BoardSpec& board, int count,
                              std::mt19937& random, double max_incidence_deg, double max_roll_deg) {
-    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    const auto unit = [](std::mt19937& r) { return Uniform01(r); };
     const cv::Vec3d centre(0, 4, -67);
     const cv::Vec3d half((board.columns - 1) * board.square_mm / 2,
                          (board.rows - 1) * board.square_mm / 2, 0);
@@ -142,9 +154,9 @@ cv::Mat Render(const Rig& rig, int camera, const Pose& rig_board, const BoardSpe
     if (options.blur_sigma_px > 0)
         cv::GaussianBlur(image, image, cv::Size(0, 0), options.blur_sigma_px);
     if (options.noise_sigma > 0) {
-        std::normal_distribution<double> noise(0.0, options.noise_sigma);
         for (int v = 0; v < image.rows; ++v)
-            for (int u = 0; u < image.cols; ++u) image.at<double>(v, u) += noise(random);
+            for (int u = 0; u < image.cols; ++u)
+                image.at<double>(v, u) += Normal(random, options.noise_sigma);
     }
     cv::Mat out;
     image.convertTo(out, CV_8U);

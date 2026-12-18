@@ -6,7 +6,8 @@
 //       DIR/truth_corners.csv (true corners of every fully visible board, TSCM order)
 //   tscm_synthesize verify --truth DIR/truth.yaml --result tscm_physical.yaml
 //       [--max-model-px X] [--max-rotation-deg X] [--max-translation-mm X]
-//       [--max-incidence-deg A] [--width W --height H]  (either file may be a result YAML)
+//       [--max-incidence-deg A (default 100: the angle up to which rendered datasets have corners)]
+//       [--width W --height H]  (either file may be a result YAML)
 //       prints the differences and exits 1 when a tolerance is exceeded
 #include "synthetic_scene.hpp"
 
@@ -66,7 +67,7 @@ int Render(const std::vector<std::string>& args) {
     const BoardSpec spec;
     std::mt19937 random(seed);
     const double max_roll = std::stod(Arg(args, "--max-roll-deg", "180"));
-    const auto poses = BoardPoses(rig, spec, frames, random, 100.0, max_roll);
+    const auto poses = BoardPoses(rig, spec, frames, random, kMaxBoardIncidenceDeg, max_roll);
     for (const char* role : kRoles) fs::create_directories(out / "frames" / role);
 
     cv::FileStorage truth((out / "truth.yaml").string(), cv::FileStorage::WRITE);
@@ -117,7 +118,9 @@ int Verify(const std::vector<std::string>& args) {
     // Either file may be a truth.yaml or a tscm_physical.yaml (3x4 or 4x4 transforms).
     const int width = truth["width"].empty() ? std::stoi(Arg(args, "--width", "1280")) : static_cast<int>(truth["width"]);
     const int height = truth["height"].empty() ? std::stoi(Arg(args, "--height", "1080")) : static_cast<int>(truth["height"]);
-    const double max_angle = std::stod(Arg(args, "--max-incidence-deg", "110"));
+    // Default: the incidence range covered by rendered corners. Beyond it the model is
+    // extrapolated, and equally good fits of the data may differ there by more than the tolerance.
+    const double max_angle = std::stod(Arg(args, "--max-incidence-deg", std::to_string(kMaxBoardIncidenceDeg)));
     bool ok = true;
     std::printf("%-6s %10s %10s %10s %10s %10s %10s %10s %12s %10s %10s\n", "camera", "dfx", "dfy",
                 "dcx", "dcy", "dxi", "dlambda", "dalpha", "model_px", "rot_deg", "pos_mm");

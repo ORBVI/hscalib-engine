@@ -23,6 +23,17 @@ struct Rig {
 // intrinsics in the range of the station A lenses and a few degrees of mounting error.
 Rig StationARig();
 
+// Portable random numbers. The standard distributions (uniform_real_distribution,
+// normal_distribution) are implementation-defined, so one seed gives different scenes with
+// libc++, libstdc++ and MSVC. These use only the raw std::mt19937 output, which the standard
+// fixes, so every platform renders the same scenes.
+double Uniform01(std::mt19937& random);              // [0, 1), 53 random bits
+double Normal(std::mt19937& random, double sigma);   // zero mean, Box-Muller
+
+// Largest incidence angle at which rendered datasets contain board corners. A calibration has no
+// information about the lens beyond it, so results are compared with the truth up to this angle.
+constexpr double kMaxBoardIncidenceDeg = 100.0;
+
 struct BoardSpec {
     int columns = 11;
     int rows = 8;
@@ -34,13 +45,13 @@ struct BoardSpec {
 // camera sees every corner inside the image with at most `max_incidence_deg` incidence.
 // `max_roll_deg` limits the in-plane rotation of the board about its normal (180: any).
 std::vector<Pose> BoardPoses(const Rig& rig, const BoardSpec& board, int count,
-                             std::mt19937& random, double max_incidence_deg = 100.0,
+                             std::mt19937& random, double max_incidence_deg = kMaxBoardIncidenceDeg,
                              double max_roll_deg = 180.0);
 
 // Projects the board corners into camera `camera`; false if any corner is not visible
 // (outside the valid region, the image, or beyond `max_incidence_deg`).
 bool ProjectCorners(const Rig& rig, int camera, const Pose& rig_board, const BoardSpec& board,
-                    std::vector<cv::Point2d>* corners, double max_incidence_deg = 100.0);
+                    std::vector<cv::Point2d>* corners, double max_incidence_deg = kMaxBoardIncidenceDeg);
 
 struct RenderOptions {
     int supersampling = 4;        // samples per pixel axis

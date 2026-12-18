@@ -180,10 +180,13 @@ front / right / rear / left; boards kept):
 dropped. The default is NORMALIZE + EXHAUSTIVE + ACCURACY with the 3.0 px blur limit.
 
 **Grid check.** With ACCURACY, SB occasionally places an outer-row corner of a strongly
-distorted board 3–12 px off (2 of 41 boards in `test_checkerboard_detector`, 1 of 265 in the
-any-roll set above). `GridIrregularity` measures each corner's distance from the prediction of
-its row and column neighbours (midpoint for inner corners, cubic extrapolation for end
-corners) in units of the local corner spacing. Accepted boards measure: median 0.05 and
+distorted board 3–12 px off (1 of 265 in the any-roll set above). `GridIrregularity` measures
+each corner's distance from the prediction of its row and column neighbours (midpoint for inner
+corners, cubic extrapolation for end corners) in units of the corner spacing of those
+neighbours. (An earlier version divided an end corner's deviation by its distance to its own
+neighbour, which grows with the displacement: an end corner moved outward along its row by 1.5
+spacings measured 0.6 and passed. Changing it rejects no additional board on the 399-set job of
+section 10.3, and its result is unchanged.) Accepted boards measure: median 0.05 and
 maximum 0.44 on rendered images, median 0.10 and maximum 0.69 on the 516 real boards of the
 1 000 sets above (smaller, blurrier boards); the displaced boards measure 0.95 and 1.23.
 Boards above 0.8 are rejected (`DetectorOptions::max_irregularity`). On the real data the
@@ -276,9 +279,16 @@ Parameter differences are printed but not tested.
 | `cli_end_to_end` (image level) | 60 rendered sets through the CLI | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | passes (≈ 20 s) |
 | CLI, rendered any-roll set | 150 sets, roll ±180° | same as above | error 0.066 px; model ≤ 0.152 px; rotation ≤ 0.032°; centre ≤ 0.37 mm |
 | CLI, rendered upright set | 150 sets, roll ±30° | same as above | error 0.066 px; model ≤ 0.150 px; rotation ≤ 0.017°; centre ≤ 0.55 mm |
+| `tscm_synthesize verify`, seeds 1–8 | 40 rendered sets each (sparse: 11–26 views per camera, 4–13 shared views between neighbours) | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | all 8 within; model ≤ 0.451 px, rotation ≤ 0.070°, centre ≤ 0.90 mm |
 
-Model differences in px for front / right / rear / left. The rendered sets use the noise of
-section 5.1; rendered corners are blurred and JPEG-compressed, so the reprojection error
+Model differences in px for front / right / rear / left. Rendered corners lie within 100°
+incidence (`kMaxBoardIncidenceDeg`), so models are compared up to 100°: beyond it the model is
+extrapolated, and fits of equal quality differ there. On the seed sweep above, comparing to
+110° puts one of 8 seeds over 0.5 px (0.563 px); an earlier 40-set dataset gave 0.447 px to 100°
+and 0.713 px to 110° for one camera with a reprojection error of 0.07 px, like the others.
+Scenes are rendered with portable random numbers (`Uniform01`, `Normal` in
+`tests/synthetic_scene.hpp`), so a seed gives the same images with every standard library.
+The rendered sets use the noise of section 5.1; rendered corners are blurred and JPEG-compressed, so the reprojection error
 (≈ 0.07 px) is the detector's error, not an injected value.
 
 The earlier program, run as a black box on the same rendered sets, does not recover the truth:

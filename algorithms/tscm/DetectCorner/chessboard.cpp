@@ -50,11 +50,13 @@ double GridIrregularity(const std::vector<cv::Point2d>& corners, int columns, in
                 predicted = 0.5 * (line[i - 1] + line[i + 1]);
                 spacing = 0.5 * cv::norm(line[i + 1] - line[i - 1]);
             } else if (n >= 4 && i == 0) {
+                // The spacing comes from the neighbours only: measured to the corner under
+                // test, it grows with that corner's own displacement and hides it.
                 predicted = 3.0 * line[1] - 3.0 * line[2] + line[3];
-                spacing = cv::norm(line[1] - line[0]);
+                spacing = cv::norm(line[2] - line[1]);
             } else if (n >= 4) {
                 predicted = 3.0 * line[n - 2] - 3.0 * line[n - 3] + line[n - 4];
-                spacing = cv::norm(line[n - 1] - line[n - 2]);
+                spacing = cv::norm(line[n - 2] - line[n - 3]);
             } else {
                 continue;
             }

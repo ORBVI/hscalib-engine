@@ -26,8 +26,8 @@ struct DetectorOptions {
 int DefaultDetectorFlags();
 
 // Largest deviation of a corner from the prediction of its neighbours along its row and its
-// column, relative to the local corner spacing. Interior corners are predicted as the midpoint
-// of their two neighbours; end corners by cubic extrapolation from the next three.
+// column, relative to the local corner spacing of its neighbours. Interior corners are predicted
+// as the midpoint of their two neighbours; end corners by cubic extrapolation from the next three.
 // A smooth (even strongly distorted) grid gives values around 0.1; a misplaced corner gives
 // its displacement in units of the corner spacing.
 double GridIrregularity(const std::vector<cv::Point2d>& corners, int columns, int rows);
