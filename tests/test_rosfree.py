@@ -107,3 +107,11 @@ def test_python_seed_is_taken_by_the_runner_and_not_passed_to_kalibr(tmp_path, m
     calls.clear()
     assert module.main(argv[:-2]) == 0
     assert calls[0][3] is None
+
+
+def test_pinhole_focal_initialisation_pairs_rows_only():
+    # One circle is fitted per board row; pairing up to cols() read past the end (see algorithms/UPSTREAM.md).
+    source = (ROOT / 'algorithms/kalibr/aslam_cv/aslam_cameras/include/aslam/cameras/implementation/'
+              'PinholeProjection.hpp').read_text()
+    assert 'for (size_t k=j+1; k<target.rows(); ++k)' in source
+    assert 'k<target.cols()' not in source

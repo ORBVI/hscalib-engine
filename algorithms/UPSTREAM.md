@@ -64,6 +64,12 @@ MPL-2.0 license at the repository root.
   `aslam_cv/aslam_cameras/test/testImage{Checkerboard,CircleGrid}.jpg` (ethz-asl/kalibr `94bb843`,
   same blobs) that the snapshot's `.gitignore` had hidden; added the GPL-3.0 and LGPL-3.0 texts
   (`COPYING`, `COPYING.LESSER`) that the LGPL headers refer to.
+  Bug fix: `PinholeProjection::initializeIntrinsics` paired the row circles of each board view
+  with `k < target.cols()` although it keeps one circle per row. For boards with more columns
+  than rows it read past the end of the circle centres and radii, so the initial focal length
+  (the median of the pair estimates) depended on whatever memory held. Two runs of the same bag
+  could start from fx 158.62 or 158.24 px and end 7 mm apart. The loop now stops at
+  `target.rows()`.
 
 ## Kalibr: LGPL-3.0-or-later parts
 

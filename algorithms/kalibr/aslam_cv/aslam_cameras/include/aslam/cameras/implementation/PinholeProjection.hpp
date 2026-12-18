@@ -763,7 +763,7 @@ bool PinholeProjection<DISTORTION_T>::initializeIntrinsics(const std::vector<Gri
 
     for (size_t j=0; j<target.rows(); ++j)
     {
-      for (size_t k=j+1; k<target.cols(); ++k)
+      for (size_t k=j+1; k<target.rows(); ++k)
       {
         // find distance between pair of vanishing points which
         // correspond to intersection points of 2 circles
