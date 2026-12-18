@@ -1,7 +1,7 @@
 """Adapt the reference VINS outputs without altering A/B quality rules."""
 from .adapters import artifacts, last_error, require
 from .store import read_json, sha256
-from .vins import LITE_SOLVE_PROFILE
+from .vins_result import single_pair
 
 
 def failure_message(exit_code, directory):
@@ -64,7 +64,7 @@ def collect(request, directory, exit_code):
                       quality_scope='本方向 bag 已导出并回读；尚未进行 Kalibr 求解')
     else:
         report = read_json(out / 'vins-report.json')
-        lite = request.get('parameters', {}).get('solve_profile') == LITE_SOLVE_PROFILE
+        lite = single_pair(request)
         schema = 'hscalib-vins-front-right-v1' if lite else 'hscalib-vins-result-v1'
         require(report.get('schema_version') == schema
                 and report.get('solver_status') == 'succeeded', 'VINS 求解报告无效')

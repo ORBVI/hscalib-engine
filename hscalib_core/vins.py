@@ -12,7 +12,6 @@ from .store import read_json, sha256, write_json
 KINDS = ('capture_vins', 'export_vins', 'solve_vins')
 ROLES = ('front', 'right', 'rear', 'left')
 K = dict(width=320, height=256, fx=158., fy=158., cx=160., cy=128.)
-LITE_SOLVE_PROFILE = 'lite_front_right'
 
 
 def require(condition, message):
@@ -188,20 +187,30 @@ def create_job(store, config, data, defer=False, *, ident=None):
             request['a_dependency'], board, timing, camera = reference
             request['export_dependencies'] = sorted(sources, key=lambda x: x['pair_id'])
             request['parameters'] = dict(board=board, timing=timing, virtual_camera=camera,
-                max_iterations=30, threads_per_job=1, bag_frequency=0)
-            if lite:
-                # The front-right (4V Lite) solve has no Kalibr runner yet.
-                require(False, '4V Lite 前—右 VINS 求解尚无原生求解器')
-            from .jobs import source_file
-            default_imu = str(Path(__file__).parent.parent/'config/vins/icm42688.yaml')
-            imu = source_file(config.get('vins', {}).get('imu_yaml') or default_imu)
-            add(imu, 'imu.yaml')
+                                         solve=solve_sets(data.get('solve_parameters'), seen, board))
         write_json(root/'job-input.json', request)
         store.enqueue(ident, request)
         return store.get(ident)
     except Exception:
         shutil.rmtree(root)
         raise
+
+
+def solve_sets(value, pairs, board):
+    """Kalibr parameters of each bag, from the caller: one set for every bag, or {"<pair_id>": set}.
+
+    The engine has no built-in set; ``examples/vins/`` has reference sets.
+    """
+    from .vins_solve import parameters
+    require(isinstance(value, dict) and value, '请提供 VINS 求解参数 solve_parameters（参考 examples/vins/）')
+    if set(value) <= {str(p) for p in range(4)}:
+        require(set(value) == {str(p) for p in pairs}, 'solve_parameters 须为每个所选方向各提供一组')
+        sets = {key: parameters(item) for key, item in value.items()}
+    else:
+        one = parameters(value)
+        sets = {str(p): one for p in pairs}
+    require(all(item['board'] == board for item in sets.values()), 'solve_parameters 的棋盘与采集时的棋盘不一致')
+    return dict(sorted(sets.items()))
 
 
 def normalize_dataset(root, policy):

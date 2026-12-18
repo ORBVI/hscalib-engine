@@ -21,9 +21,9 @@ each consumer.
 | `vins*.py` | Four-direction stereo–IMU (VINS) capture, bag export (pure-Python `rosbags`) and Kalibr solve |
 | `installation.py`, `camera_export.py`, `products.py` | Device packages, SDK installation with read-back, 4VL / 4V Lite product profiles |
 | `scripts/fast_native.py` | Station B FAST-Calib2 adapter (standard library only) |
-| `scripts/kalibr_native.py` | VINS `export_vins` / `solve_vins` runner on the native Kalibr build |
+| `scripts/kalibr_native.py` | VINS `export_vins` / `solve_vins` runner on the native Kalibr build; `--mode bag` solves one bag |
 | `scripts/inspect_mcap_crc.py` | Read-only MCAP CRC diagnosis used after a recording read error |
-| `config/vins/icm42688.yaml` | Default frozen IMU noise model for the VINS solve |
+| `examples/vins/` | Reference parameter sets for the VINS solve (the engine has no built-in set) |
 | `algorithms/tscm/` | TSCM multi-camera (Triple Sphere fisheye) calibration used by station A, implemented from the OmniVidar paper ([design](algorithms/tscm/docs/DESIGN.md)) |
 | `algorithms/fast_calib/` | FAST-Calib2: `fast_calib`, `rig_calib`, `fast_visualize` for station B |
 | `algorithms/kalibr/` | Kalibr camera and camera–IMU calibration used by VINS |
@@ -90,24 +90,28 @@ PyYAML, matplotlib, python-igraph and `rosbags` ≥ 0.9.20, as declared in
 Arguments and products are those of the former container runner (`--job-input` appended by the
 worker; `output/{pair}.bag`, `bag-report.json`, `{pair}-{stage}.log`, `kalibr-results.json`).
 
-**Solve parameters.** `hscalib_core/vins_solve.py` implements the 4VL four-direction solve with
-the flags of the former 4VL container runner, for each of the four camera pairs:
+**Solve parameters.** The solve (`hscalib_core/vins_solve.py`) runs Kalibr's camera stage and
+IMU–camera stage on one bag with two cameras and an IMU. It has no built-in settings and no
+product names: the caller passes a complete parameter set for each bag, covering camera topics
+and models, board, IMU topic, noise and rate (a number, or `"measured"` from the bag), and per
+stage the time window (`--bag-from-to`), image frequency (`--bag-freq`), time-offset padding and
+iteration limit. `examples/vins/` has two reference sets and the field list. In a `solve_vins`
+job the sets come from `solve_parameters`: one set for every selected bag, or
+`{"<pair_id>": set}`; the board must match the one used when recording.
 
-| Stage | Flags |
-| --- | --- |
-| camera | whole bag, `--models pinhole-radtan pinhole-radtan` |
-| IMU–camera | whole bag, `--max-iter` from the job (`max_iterations`), `--timeoffset-padding 0.08`, IMU noise and rate from the frozen `inputs/imu.yaml`: `config.vins.imu_yaml`, by default `config/vins/icm42688.yaml` (200 Hz) |
+Each solve writes the set it used, the IMU rate it used and the measured IMU rate into
+`kalibr-results.json` (`solves`) and `vins-report.json` (`solve_parameters`).
 
-The padding is 0.08 s rather than Kalibr's 0.03 s because at 20 Hz the initial IMU–camera
-correlation can be off by one frame (about 50 ms).
+Outside the job system, one bag can be solved directly:
 
-The 4V Lite front-right solve (`solve_profile: lite_front_right`) is a different profile and is
-rejected. Historical production jobs of that profile used a time window (`--bag-from-to`, 96 s),
-`--bag-freq 15`, `--timeoffset-padding 0.03` and an IMU file with the measured rate. Their runner
-belongs to a Lite release whose source is not in this repository, and how it chose the time window
-is not recorded. The Kalibr readers select frames for `--bag-from-to` and `--bag-freq` exactly as the
-original Kalibr does (`kalibr_common.DatasetSource.seconds`), so those flags reproduce historical
-frame selections once the profile is added.
+```sh
+<env>/bin/python <engine>/scripts/kalibr_native.py --kalibr-prefix <install>/lib/python3.X/site-packages \
+    --mode bag --bag front-right.bag --parameters params.json --output out/
+```
+
+which writes Kalibr's files and `out/<bag>-solve.json` (parameters, IMU rate, sampling,
+optimization summary, `camchain-imucam`). The Kalibr readers select frames for `--bag-from-to` and
+`--bag-freq` as the original Kalibr does (`kalibr_common.DatasetSource.seconds`).
 
 ## Usage
 

@@ -4,7 +4,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from .adapters import inverse, multiply, number, transform
 from .store import read_json, write_json
-from .vins import K, LITE_SOLVE_PROFILE, require
+from .vins import K, require
 from .vins_quality import evaluate, reprojection_metrics
 
 
@@ -25,11 +25,22 @@ def opencv_matrix(name, t):
     return f'{name}:\n  rows: 4\n  cols: 4\n  dt: d\n  data: '+str([v for row in t for v in row])+'\n'
 
 
+def single_pair(request):
+    """A job with one exported bag (front-right) gets the single-pair result, four bags the 8-camera export."""
+    return len(request['export_dependencies']) == 1
+
+
+def solve_record(raw):
+    """Parameters each bag was solved with, for the report."""
+    return [dict(pair_id=s['pair_id'], parameters=s['parameters'], imu_rate_hz=s['sampling']['imu_rate_hz'],
+                 measured_imu_rate_hz=s['sampling']['measured_imu_rate_hz']) for s in raw['solves']]
+
+
 def convert_front_right(request, out, raw, geometry):
-    require(geometry['pair_id'] == 0 and len(raw['pairs']) == 1, '缺少前—右 Kalibr 结果')
+    require(geometry['pair_id'] == 0 and len(raw['pairs']) == 1 and len(raw['solves']) == 1, '缺少前—右 Kalibr 结果')
     rectified_from_reference = inverse(transform(pose(matrix(geometry['rotation_reference_from_rectified']), [0,0,0])))
     chain = raw['pairs'][0]
-    optimization = raw['optimization']
+    optimization = raw['solves'][0]['optimization']
     require(optimization['returncode'] in (0, -11, 139)
             and type(optimization['iterations']) is int and optimization['iterations'] > 0
             and 0 <= number(optimization['final_objective']) < number(optimization['initial_objective']),
@@ -63,7 +74,8 @@ def convert_front_right(request, out, raw, geometry):
     write_json(out/'front-right-imu.json', parameters)
     write_json(out/'vins-report.json', dict(schema_version='hscalib-vins-front-right-v1', solver_status='succeeded',
         quality_status='not_evaluated', independent_validation='not_run', a_dependency=request['a_dependency'],
-        export_dependencies=request['export_dependencies'], parameters=parameters, sampling=raw['sampling'],
+        export_dependencies=request['export_dependencies'], parameters=parameters,
+        solve_parameters=solve_record(raw), sampling=raw['solves'][0]['sampling'],
         optimization=optimization, metrics=[
             dict(name='pair0/baseline_error_m', value=abs(baseline-frozen)),
             *[dict(name=f'{role}/reprojection_mean_px', value=value['reprojection_mean_px']) for role,value in cameras.items()],
@@ -76,7 +88,7 @@ def convert(request, root):
     profile = read_json(root/'inputs/rectification-profile.json')
     require(all(profile[k] == v for k,v in K.items()), '虚拟相机参数不匹配')
     require(profile['a_dependency'] == request['a_dependency'], 'VINS profile 与 A 来源不一致')
-    if request.get('parameters', {}).get('solve_profile') == LITE_SOLVE_PROFILE:
+    if single_pair(request):
         return convert_front_right(request, out, raw, profile['pairs'][0])
     directory = out/'fisheye_8s'
     directory.mkdir()
@@ -131,7 +143,8 @@ def convert(request, root):
                     dict(name='physical_loop_translation_error_m',value=math.sqrt(sum(loop[i][3]**2 for i in range(3))))])
     # Compatibility export: a single td is selected explicitly and all eight
     # estimates remain in the report. This is an unevaluated experiment.
-    imu = raw['imu']
+    # The fisheye config has one IMU section: take the noise model the first bag was solved with.
+    imu = raw['solves'][0]['imu']
     text = '%YAML:1.0\n---\nimu: 1\nnum_of_cam: 8\nimu_topic: /timesync/imu/data\nimage0_topic: /stereo/left\nimage1_topic: /stereo/right\noutput_path: /home/orbvi/vins_config\n'
     for i in range(8):
         text += f'cam{i}_calib: '+('left' if i%2==0 else 'right')+str(i//2)+'.yaml\n'
@@ -152,7 +165,8 @@ def convert(request, root):
         quality_status='not_evaluated', independent_validation='not_run', a_dependency=request['a_dependency'],
         export_dependencies=request['export_dependencies'], metrics=metrics, timeshift_cam_imu_s=offsets,
         generation_camera=K, timing_policy=request.get('parameters',{}).get('timing'),
-        imu_noise_source='frozen inputs/imu.yaml; input values, not estimated by this solve',
+        solve_parameters=solve_record(raw),
+        imu_noise_source='solve_parameters of the first bag; input values, not estimated by this solve',
         td_selection=dict(policy='legacy_pair0_cam0_experimental', value=offsets[0], spread_s=spread),
         camera_time='exposure_midpoint', production_release='not_evaluated',
         quality_scope='已检查输出结构和来源，trial_quality 为试行门限评价。尚未独立验证，不作为可发布标定。'))
