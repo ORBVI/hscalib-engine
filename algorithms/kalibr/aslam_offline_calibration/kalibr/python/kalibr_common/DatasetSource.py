@@ -23,6 +23,17 @@ import numpy as np
 NS = 1_000_000_000
 
 
+def seconds(ns):
+    """Seconds of a nanosecond timestamp, computed as ROS ``Time.to_sec()`` and Kalibr's
+    ``stamp.secs + stamp.nsecs / 1.0e9`` do.
+
+    ``ns / 1e9`` rounds differently in the last bit for about a quarter of all timestamps;
+    with ``--bag-from-to`` or ``--bag-freq`` a frame at a selection boundary is then chosen
+    differently from the original Kalibr.
+    """
+    return ns // NS + (ns % NS) / 1.0e9
+
+
 def _jsonl(path):
     with open(path) as stream:
         for line in stream:

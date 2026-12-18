@@ -45,7 +45,7 @@ class BagImageDatasetReader(object):
       self._bag = source.BagImageIndex(bagfile, imagetopic)
       if perform_synchronization:
         for header_ns, record_ns, _ in sorted(self._bag.rows, key=lambda row: row[1]):  # record order, as before
-          self.timestamp_corrector.correctTimestamp(header_ns / 1e9, record_ns / 1e9)
+          self.timestamp_corrector.correctTimestamp(source.seconds(header_ns), source.seconds(record_ns))
       self._rows = [(header_ns, position) for position, (header_ns, _, _) in enumerate(self._bag.rows)]
     else:
       if perform_synchronization:
@@ -64,7 +64,7 @@ class BagImageDatasetReader(object):
       self.indices = self.truncateIndicesFromFreq(self.indices, bag_freq)
 
   def _seconds(self, idx):
-    return self._rows[idx][0] / 1e9
+    return source.seconds(self._rows[idx][0])
 
   def truncateIndicesFromTime(self, indices, bag_from_to):
     timestamps = [self._seconds(idx) for idx in self.indices]
@@ -127,7 +127,7 @@ class BagImageDatasetReader(object):
   def getImage(self, idx):
     ns, payload = self._rows[idx]
     if self.perform_synchronization:
-      timestamp = acv.Time(self.timestamp_corrector.getLocalTime(ns / 1e9))
+      timestamp = acv.Time(self.timestamp_corrector.getLocalTime(source.seconds(ns)))
     else:
       timestamp = acv.Time(ns // source.NS, ns % source.NS)
     if self.root is None:

@@ -39,7 +39,7 @@ class BagImuDatasetReader(object):
             rows = source.bag_messages(bagfile, imutopic)
             if perform_synchronization:
                 for header_ns, record_ns, _, _ in sorted(rows, key=lambda row: row[1]):  # record order, as before
-                    self.timestamp_corrector.correctTimestamp(header_ns / 1e9, record_ns / 1e9)
+                    self.timestamp_corrector.correctTimestamp(source.seconds(header_ns), source.seconds(record_ns))
             self._rows = []
             for header_ns, record_ns, _, m in rows:
                 self._rows.append((header_ns,
@@ -58,7 +58,7 @@ class BagImuDatasetReader(object):
             self.indices = self.truncateIndicesFromTime(self.indices, bag_from_to)
 
     def truncateIndicesFromTime(self, indices, bag_from_to):
-        timestamps = [self._rows[idx][0] / 1.0e9 for idx in self.indices]
+        timestamps = [source.seconds(self._rows[idx][0]) for idx in self.indices]
 
         bagstart = min(timestamps)
         baglength = max(timestamps)-bagstart
@@ -98,7 +98,7 @@ class BagImuDatasetReader(object):
     def getMessage(self,idx):
         ns, gyro, acc = self._rows[idx]
         if self.perform_synchronization:
-            timestamp = acv.Time(self.timestamp_corrector.getLocalTime(ns / 1.0e9))
+            timestamp = acv.Time(self.timestamp_corrector.getLocalTime(source.seconds(ns)))
         else:
             timestamp = acv.Time(ns // source.NS, ns % source.NS)
         omega = np.array(gyro, dtype=float)
