@@ -442,8 +442,18 @@ most 8 threads (`DetectionWorkerCount`). The memory is mostly OpenCV's detection
 
 ## 12. Not verified
 
-* Linux and Windows builds: CMake and vcpkg manifest are written for them and CI jobs added,
-  but only the macOS build was run locally.
+* Windows build: the vcpkg manifest and CI job exist; it was not built locally. Linux (Ubuntu
+  24.04, OpenCV 4.6) was built and tested in a container.
+* Boards seen almost edge-on (known limitation, not fixed). In one rendered view near the edge
+  of the field, part of the board appears as slivers a few pixels wide. SB placed one corner
+  there 7.1 px off, with neighbours 1–3 px off; OpenCV 4.6 and 4.13 give the same result. The
+  error varies smoothly across neighbouring corners, so the grid check reads 0.41 and does not
+  reject the board. Rejecting boards on the disagreement between SB and a 7 × 7 `cornerSubPix`
+  refinement was tried. It finds such boards on rendered images (bad boards 1.0–3.1 px, good
+  boards ≤ 1.5 px). On the 399-set station A job, though, the disagreement has a median of
+  0.82 px, and a 1.5 px gate would drop 95 of 735 boards, so it is not used. In a calibration such
+  a corner is bounded by the Huber loss. The portable scenes of `test_checkerboard_detector`
+  do not contain such a view.
 * Device and production runs (the SDK on the station computer, the hscalib bridge end to end).
 * Further recordings and other stations; only two station A recordings were available.
 * A Geiger-style detector (option (b)) was not implemented, so it is not compared.
