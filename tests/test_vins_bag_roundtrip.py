@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""vins_bag.export writes a ROS1 bag that Kalibr's ROS-free dataset readers read back exactly."""
+"""vins_bag.write_bag writes a ROS1 bag that Kalibr's ROS-free dataset readers read back exactly."""
 import importlib.util
 import json
 from pathlib import Path
@@ -19,6 +19,8 @@ source = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source)
 
 START = 1_766_000_000_000_000_000
+TOPICS = {"left": "/cam_a/image", "right": "/cam_b/image", "imu": "/imu0"}
+FRAMES = {"left": "a", "right": "b", "imu": "imu"}
 
 
 def dataset(tmp_path, frames=6, imu=40):
@@ -41,31 +43,40 @@ def dataset(tmp_path, frames=6, imu=40):
     return root, images, samples
 
 
-def test_export_then_read_images_and_imu_back(tmp_path):
+def test_write_then_read_images_and_imu_back(tmp_path):
     root, images, samples = dataset(tmp_path)
-    vins_bag.export(root, 0)
     bag = root / "output/0.bag"
-    report = json.loads((root / "output/bag-report.json").read_text())
-    assert report["complete"] and report["counts"]["/stereo/left"] == 6 and report["counts"][vins_bag.IMU] == 40
+    report = vins_bag.write_bag(root / "output/dataset", bag, TOPICS, FRAMES, image_size=(320, 256))
+    assert report["complete"] and report["counts"]["/cam_a/image"] == 6 and report["counts"]["/imu0"] == 40
+    assert report["counts"] == report["readback_counts"] and not bag.with_suffix(".bag.partial").exists()
 
     for side in ("left", "right"):
-        index = source.BagImageIndex(bag, "/stereo/" + side)
+        index = source.BagImageIndex(bag, TOPICS[side])
         stamps = [row[0] for row in index.rows]
         assert stamps == sorted(ns for s, ns in images if s == side)
         for position, ns in enumerate(stamps):
             msgtype, message = index.message(position)
             decoded = source.decode_image_message(msgtype, message)
             assert np.array_equal(decoded, images[(side, ns)])
-            assert message.header.frame_id == f"pair0_{side}"
+            assert message.header.frame_id == FRAMES[side]
         # The index keeps timestamps only and reopens the bag in another process.
         assert set(index.__getstate__()) >= {"rows", "bagfile"} and index.__getstate__()["_reader"] is None
 
-    imu = source.bag_messages(bag, vins_bag.IMU)
+    imu = source.bag_messages(bag, "/imu0")
     assert [row[0] for row in imu] == [int(s["timestamp_ns"]) for s in samples]
     assert [row[0] for row in imu] == [row[1] for row in imu]  # header time == record time
     last = imu[-1][3]
     assert (last.angular_velocity.x, last.linear_acceleration.y) == pytest.approx((3.9, 19.5))
     assert last.orientation_covariance[0] == -1
+
+
+def test_image_size_and_topics_are_checked(tmp_path):
+    root, _, _ = dataset(tmp_path, frames=2, imu=3)
+    with pytest.raises(ValueError, match="invalid image"):
+        vins_bag.write_bag(root / "output/dataset", root / "output/x.bag", TOPICS, FRAMES, image_size=(640, 480))
+    with pytest.raises(ValueError, match="distinct"):
+        vins_bag.write_bag(root / "output/dataset", root / "output/x.bag", dict(TOPICS, right="/cam_a/image"), FRAMES)
+    assert not (root / "output/x.bag").exists()
 
 
 def test_dataset_directory_readers_match_the_export_input(tmp_path):

@@ -13,8 +13,8 @@ standard library and three native executables:
 
 Tools are located by explicit ``--fast-calib`` / ``--rig-calib`` / ``--visualize``
 paths, else by name in ``--bin-dir`` (``.exe`` on Windows); at least one of these
-must be given. Prefer explicit paths: job runners that freeze the SHA-256 of absolute
-file paths in the command (``hscalib_core.jobs.tool_snapshot``) then also freeze the binaries.
+must be given. Prefer explicit paths: callers that record the SHA-256 of absolute file
+paths in the command then also cover the binaries.
 Shared libraries are found next to each executable or in its sibling ``lib`` directory.
 
 Part of hscalib-engine; keep it self-contained (standard library only).

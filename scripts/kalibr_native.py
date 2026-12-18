@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Run the VINS ``export_vins`` / ``solve_vins`` steps, or one bag, with the ROS-free Kalibr build.
+"""Run Kalibr from the ROS-free build: one Kalibr CLI, or the stereo + IMU solve of one bag.
 
-Same interface and products as the former Docker runner: the worker appends
-``--job-input <job-input.json>``; export writes ``output/{pair}.bag`` and
-``output/bag-report.json``, solve writes ``output/{pair}-{stage}.log``,
-``solve-progress.json`` updates and ``output/kalibr-results.json``.
+Run it with the Python interpreter of the Kalibr environment (NumPy < 2, OpenCV, PyYAML,
+matplotlib, python-igraph, ``rosbags``) and point ``--kalibr-prefix`` at the ``site-packages``
+directory of the Kalibr install (``algorithms/kalibr``, ``cmake --install``)::
 
-``--mode bag --bag <bag> --parameters <json> --output <dir>`` solves one bag with two
-cameras and an IMU outside the job system; the parameter set is described in
-``hscalib_core/vins_solve.py`` and ``examples/vins/``.
+    kalibr_native.py --kalibr-prefix <site-packages> --mode bag \
+        --bag <bag> --parameters <params.json> --output <new dir>
 
-Run it with the Python interpreter of the Kalibr environment (NumPy < 2, OpenCV,
-PyYAML, matplotlib, python-igraph, ``rosbags``) and point ``--kalibr-prefix`` at
-the ``site-packages`` directory of the Kalibr install (``algorithms/kalibr``,
-``cmake --install``)::
-
-    tools.export_vins.command = [<env>/bin/python, <engine>/scripts/kalibr_native.py,
-                                 --kalibr-prefix, <install>/lib/python3.X/site-packages,
-                                 --mode, export]
-
-Internally ``--run <kalibr CLI> ...`` executes one unmodified Kalibr CLI from
-``algorithms/kalibr/aslam_offline_calibration/kalibr/python``.
+solves one bag with two cameras and an IMU; the parameter set is described in
+``hscalib_core/vins_solve.py`` and ``examples/vins/``. ``--run <kalibr CLI> ...`` executes
+one unmodified Kalibr CLI from ``algorithms/kalibr/aslam_offline_calibration/kalibr/python``;
+callers that orchestrate their own steps use it as the Kalibr command prefix.
 """
 
 from __future__ import annotations
@@ -104,9 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--kalibr-prefix", default=os.environ.get("KALIBR_PREFIX"),
                         help="site-packages directory of the Kalibr install (or KALIBR_PREFIX)")
-    parser.add_argument("--mode", choices=("export", "solve", "bag"))
-    parser.add_argument("--job-input", type=Path)
-    parser.add_argument("--run", metavar="CLI", help=argparse.SUPPRESS)
+    parser.add_argument("--mode", choices=("bag",))
+    parser.add_argument("--run", metavar="CLI", help="run one Kalibr CLI with the remaining arguments")
     args, rest = parser.parse_known_args(argv)
     if not args.kalibr_prefix or not Path(args.kalibr_prefix).is_dir():
         parser.error("--kalibr-prefix must name the Kalibr install's site-packages directory")
@@ -118,26 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     opencv = json.loads(info.read_text(encoding="utf-8")).get("opencv_version") if info.is_file() else None
     kalibr = [sys.executable, str(Path(__file__).resolve()), "--kalibr-prefix",
               str(Path(args.kalibr_prefix).resolve()), "--run"]
-    if args.mode == "bag":
-        from hscalib_core.vins_solve import main as solve_one_bag
+    if args.mode != "bag":
+        parser.error("--mode bag or --run CLI is required")
+    from hscalib_core.vins_solve import main as solve_one_bag
 
-        return solve_one_bag(rest, kalibr, opencv_version=opencv)
-    if rest:
-        parser.error("unrecognized arguments: " + " ".join(rest))
-    if not args.mode or not args.job_input:
-        parser.error("--mode and --job-input are required")
-    source = args.job_input.resolve(strict=True)
-    if not source.is_relative_to(Path.cwd().resolve()):
-        parser.error(f"--job-input must be inside the job directory {Path.cwd().resolve()}: {args.job_input}")
-    if args.mode == "export":
-        from hscalib_core.vins_bag import export
-
-        export(source.parent, json.loads(source.read_text(encoding="utf-8"))["parameters"]["pair_id"])
-    else:
-        from hscalib_core.vins_solve import solve
-
-        solve(source, kalibr, opencv_version=opencv)
-    return 0
+    return solve_one_bag(rest, kalibr, opencv_version=opencv)
 
 
 if __name__ == "__main__":

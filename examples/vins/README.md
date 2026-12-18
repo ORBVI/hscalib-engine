@@ -1,7 +1,7 @@
 # VINS solve parameter sets (examples)
 
 The engine solves one bag with two cameras and an IMU using a parameter set that the caller
-passes in (`hscalib_core/vins_solve.py`, `parameters`). It has no built-in sets and no product
+passes in (`hscalib_core/vins_solve.py`, `parameters`; `kalibr_native.py --mode bag`). It has no built-in sets and no product
 names. The two files here are reference sets taken from earlier production runs; a caller copies
 and adapts them.
 
@@ -24,6 +24,5 @@ Fields, all required (`null` turns a window or frequency off):
 The padding of 0.08 s in the 4VL set is larger than Kalibr's 0.03 s because at 20 Hz the initial
 IMU–camera correlation can be off by one frame (about 50 ms).
 
-Every solve writes the set it used back into its results (`kalibr-results.json` → `solves`,
-`vins-report.json` → `solve_parameters`, or `<bag>-solve.json` for `--mode bag`), together with the
-IMU rate that was used and the measured one.
+Every solve writes the set it used back into `<bag>-solve.json`, together with the IMU rate that
+was used and the measured one.

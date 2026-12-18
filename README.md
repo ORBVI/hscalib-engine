@@ -1,47 +1,55 @@
 # hscalib-engine
 
-Offline calibration job engine for ORBVI 4VL / 4V Lite devices. It is the single shared source
-of the Python package `hscalib_core`, used by:
+Calibration algorithms, built and run without ROS or containers:
 
-- **ORBVI Studio** (`native/orbvi-calibration/engine`, git submodule), wrapped by Studio's own
-  `studio_calibration` service for macOS, Windows and Linux desktop builds;
-- **factory calibration stations**, wrapped by an internal station service (web UI, archiving,
-  operator login) that also pins this repository as a git submodule.
+- **TSCM**: intrinsics (Triple Sphere fisheye model) and extrinsics of a four-camera rig from
+  synchronized checkerboard images, implemented from the OmniVidar paper
+  ([design](algorithms/tscm/docs/DESIGN.md)).
+- **FAST-Calib2**: camera–LiDAR scene extraction and joint extrinsic solve.
+- **Kalibr**: stereo camera calibration and camera–IMU calibration of one recording.
 
-Neither consumer may carry a modified copy: change the engine here, then bump the submodule in
-each consumer.
+The engine is a library of algorithms. It works on files with explicit parameters and reports
+results and quality metrics; it never opens a device and has no product models, stations, job
+queue, sample selection or pass/fail policy. Callers such as ORBVI Studio
+(`native/orbvi-calibration/engine`, git submodule) decide which data to use, which parameters to
+pass and whether a result is good enough.
 
 ## Contents
 
 | Path | Purpose |
 | --- | --- |
-| `hscalib_core/jobs.py`, `store.py`, `worker.py`, `adapters.py`, `progress.py` | Job creation with frozen input/tool snapshots (SHA-256), SQLite queue, isolated worker processes, result collection and quality gates |
-| `native_sdk.py`, `native_task.py`, `device.py`, `preview.py`, `guidance.py`, `samples.py` | Station A: SDK bridge (ctypes) capture, live preview, checkerboard coverage guidance, sample selection, TSCM solve |
-| `station_b.py`, `b_positions.py` | Station B: per-stop FAST feature extraction and joint camera–LiDAR solve |
-| `vins*.py` | Four-direction stereo–IMU (VINS) capture, bag export (pure-Python `rosbags`) and Kalibr solve |
-| `installation.py`, `camera_export.py`, `products.py` | Device packages, SDK installation with read-back, 4VL / 4V Lite product profiles |
-| `scripts/fast_native.py` | Station B FAST-Calib2 adapter (standard library only) |
-| `scripts/kalibr_native.py` | VINS `export_vins` / `solve_vins` runner on the native Kalibr build; `--mode bag` solves one bag |
-| `scripts/inspect_mcap_crc.py` | Read-only MCAP CRC diagnosis used after a recording read error |
-| `examples/vins/` | Reference parameter sets for the VINS solve (the engine has no built-in set) |
-| `algorithms/tscm/` | TSCM multi-camera (Triple Sphere fisheye) calibration used by station A, implemented from the OmniVidar paper ([design](algorithms/tscm/docs/DESIGN.md)) |
-| `algorithms/fast_calib/` | FAST-Calib2: `fast_calib`, `rig_calib`, `fast_visualize` for station B |
-| `algorithms/kalibr/` | Kalibr camera and camera–IMU calibration used by VINS |
+| `algorithms/tscm/` | TSCM library and `TSCM_Calib` tool ([README](algorithms/tscm/README.md)) |
+| `algorithms/fast_calib/` | FAST-Calib2: `fast_calib`, `rig_calib`, `fast_visualize` |
+| `algorithms/kalibr/` | Kalibr, ROS-free build ([rosfree/README.md](algorithms/kalibr/rosfree/README.md)) |
+| `scripts/fast_native.py` | FAST-Calib2 adapter: reads the `hscalib-b-export-v1` LiDAR/camera export, runs extraction or the joint solve (standard library only) |
+| `scripts/kalibr_native.py` | Runs one Kalibr CLI (`--run`), or the stereo + IMU solve of one bag (`--mode bag`) |
+| `scripts/inspect_mcap_crc.py` | Read-only MCAP chunk CRC diagnosis |
+| `hscalib_core/` | Python interfaces: `tscm`, `fast`, `kalibr`; `vins_solve` (Kalibr parameter set and solve) and `vins_bag` (dataset directory → ROS1 bag) |
+| `examples/vins/` | Reference Kalibr parameter sets (the engine has no built-in set) |
+| `tools/` | `check_no_ros.py`, `check_public.py` (run in CI) |
 
-Nothing here builds against or runs ROS, and no step runs in a container: there is no catkin,
-no ROS package or message dependency and no ROS image. `tools/check_no_ros.py` enforces this in CI.
-ROS1 bag *files* (the VINS export format) are written and read by the pure-Python `rosbags` package.
+Nothing here builds against or runs ROS: no catkin, no ROS package or message dependency, no ROS
+image. `tools/check_no_ros.py` enforces this in CI. ROS1 bag *files* are written and read by the
+pure-Python `rosbags` package.
 
 The algorithm directories are source snapshots; see [algorithms/UPSTREAM.md](algorithms/UPSTREAM.md)
-for their origin, the changes made on import and their licenses. Tool paths come from the consumer's tools configuration.
+for their origin, the changes made on import and their licenses.
 
-**Files only.** The engine reads and writes files. It does not open devices, link the ORBVI
-Host SDK or need its headers. Capture, recording decoding, device identity and writing calibration
-to a device belong to whoever owns the device connection; in ORBVI Studio that is the live-view
-adapter. [docs/device-interface.md](docs/device-interface.md) lists each of these operations,
-the files it exchanges with the engine and where it belongs. Until the adapter implements them,
-`hscalib_core/native_sdk.py`, `vins_native.py` and `installation.py` call libraries and a helper
-that the consumer supplies (`hscalib_core/device_interface.py`). None of them is built here.
+## Interfaces
+
+Each algorithm has a command-line tool and a thin Python function around it (`hscalib_core`,
+standard library only, Python 3.10+). Inputs are files and explicit parameters; outputs are result
+files, metrics and the OpenCV version used.
+
+| Python | Tool | Inputs | Outputs |
+| --- | --- | --- | --- |
+| `tscm.calibrate(executable, dataset, output, columns=, rows=, square_mm=, max_images=)` | `TSCM_Calib` | `frames/<role>/` images of `front right rear left` | `tscm_physical.yaml` (`tscm-physical-v3`), `tscm_report.json` (`tscm-report-v1`: detections, common observations, reprojection errors, `opencv_version`) |
+| `fast.extract(workdir, export=, camera_config=, config=, output=, serial=, …tools)` | `fast_native.py --mode extract` | `hscalib-b-export-v1` export, camera YAML, FAST configuration (board, limits) | scene files of one camera |
+| `fast.solve(workdir, manifest=, output=, serial=, …tools)` | `fast_native.py --mode solve` | manifest of extracted scenes | `report.json` (extrinsics, uncertainties, metrics, `opencv_version`); `passed` = rig_calib's limits (exit 0) or not (exit 6) |
+| `kalibr.solve_bag(python, kalibr_prefix, bag, parameters, output)` | `kalibr_native.py --mode bag` | ROS1 bag with two image topics and an IMU topic; parameter set | Kalibr outputs and `<bag>-solve.json` (parameters, IMU rate used and measured, sampling, optimization summary, `camchain_imucam`, `opencv_version`) |
+| `vins_bag.write_bag(dataset, bag, topics, frame_ids, image_size)` | (Kalibr environment) | `timed-images.jsonl`, images, `imu.jsonl` | ROS1 bag, read back and checked |
+
+A failing tool raises `hscalib_core._run.ToolError` with its exit code and the end of its output.
 
 ## Building the native tools
 
@@ -71,38 +79,20 @@ when it finds 4.14 or newer.
 Corner positions differ by up to a few pixels between OpenCV versions, which moves results within
 their stated uncertainty: the FAST joint solve with 4.13 differs from the historical 4.2 result by
 0.11° / 2.0 mm, against a reported sigma of about 0.09° / 1–2 mm. Every report records the version it was produced with (`opencv_version` in FAST
-`report.json`, TSCM `tscm_report.json` and Kalibr `kalibr-results.json`), and the worker
-collects them in the job's `execution.json` (`opencv_versions`).
+`report.json`, TSCM `tscm_report.json` and Kalibr `<bag>-solve.json`), and the Python interfaces
+return it.
 
-## VINS runtime
+## Kalibr solve
 
-`scripts/kalibr_native.py` runs with the Python of the Kalibr build environment (NumPy < 2, OpenCV,
-PyYAML, matplotlib, python-igraph and `rosbags` ≥ 0.9.20, as declared in
-`algorithms/kalibr/rosfree/deps/`) and the Kalibr install's `site-packages`:
-
-```json
-"export_vins": {"command": ["<env>/bin/python", "<engine>/scripts/kalibr_native.py",
-                            "--kalibr-prefix", "<install>/lib/python3.X/site-packages", "--mode", "export"]},
-"solve_vins":  {"command": ["<env>/bin/python", "<engine>/scripts/kalibr_native.py",
-                            "--kalibr-prefix", "<install>/lib/python3.X/site-packages", "--mode", "solve"]}
-```
-
-Arguments and products are those of the former container runner (`--job-input` appended by the
-worker; `output/{pair}.bag`, `bag-report.json`, `{pair}-{stage}.log`, `kalibr-results.json`).
-
-**Solve parameters.** The solve (`hscalib_core/vins_solve.py`) runs Kalibr's camera stage and
+The solve (`hscalib_core/vins_solve.py`) runs Kalibr's camera stage and
 IMU–camera stage on one bag with two cameras and an IMU. It has no built-in settings and no
 product names: the caller passes a complete parameter set for each bag, covering camera topics
 and models, board, IMU topic, noise and rate (a number, or `"measured"` from the bag), and per
 stage the time window (`--bag-from-to`), image frequency (`--bag-freq`), time-offset padding and
-iteration limit. `examples/vins/` has two reference sets and the field list. In a `solve_vins`
-job the sets come from `solve_parameters`: one set for every selected bag, or
-`{"<pair_id>": set}`; the board must match the one used when recording.
-
-Each solve writes the set it used, the IMU rate it used and the measured IMU rate into
-`kalibr-results.json` (`solves`) and `vins-report.json` (`solve_parameters`).
-
-Outside the job system, one bag can be solved directly:
+iteration limit. `examples/vins/` has two reference sets and the field list. The solve
+writes the set it used, the IMU rate it used and the measured IMU rate into `<bag>-solve.json`.
+It runs with the Python of the Kalibr environment (NumPy < 2, OpenCV, PyYAML, matplotlib,
+python-igraph, `rosbags` ≥ 0.9.20; `algorithms/kalibr/rosfree/deps/`):
 
 ```sh
 <env>/bin/python <engine>/scripts/kalibr_native.py --kalibr-prefix <install>/lib/python3.X/site-packages \
@@ -113,32 +103,23 @@ which writes Kalibr's files and `out/<bag>-solve.json` (parameters, IMU rate, sa
 optimization summary, `camchain-imucam`). The Kalibr readers select frames for `--bag-from-to` and
 `--bag-freq` as the original Kalibr does (`kalibr_common.DatasetSource.seconds`).
 
-## Usage
-
-Python 3.10+, no runtime dependencies. Put the repository root on `PYTHONPATH`:
-
-```bash
-PYTHONPATH=/path/to/hscalib-engine python3 -m hscalib_core worker --data /path/to/data
-```
-
-Relative `scripts/...` paths in tool configurations resolve against the consumer's tools file,
-so consumers reference them as `<submodule>/scripts/...`.
-
 ## Development
 
 ```bash
-python3 -m pip install pytest                    # optional, for the VINS bag round-trip tests:
+python3 -m pip install pytest                    # optional, for the bag round-trip tests:
 python3 -m pip install -r algorithms/kalibr/rosfree/deps/requirements.txt numpy opencv-python-headless
 python3 tools/check_public.py   # this repository is public: no internal hosts, addresses or credentials
+python3 tools/check_no_ros.py
 python3 -m pytest -q
 ```
 
-Factory-station defaults stay strict (`FailOnLoss`, 5 Hz unlimited station A sampling); desktop
-callers pass their own limits per job.
+Tests check generic behaviour only: synthetic data against ground truth (TSCM
+`tscm_synthesize` and CTest, FAST and Kalibr fixtures) and the interfaces. Regressions on real
+recordings are run with the same interfaces on data kept outside the repository.
 
 ## License
 
-- Engine files: `hscalib_core/`, `scripts/`, `tools/`, `tests/`, `config/`, `algorithms/tscm/`
+- Engine files: `hscalib_core/`, `scripts/`, `tools/`, `tests/`, `examples/`, `algorithms/tscm/`
   (ORBVI clean-room implementation), the root
   `CMakeLists.txt` and `pyproject.toml`, and `.github/`: [MPL-2.0](LICENSE).
 - `algorithms/fast_calib/`: GPL-2.0 ([FAST-Calib2](https://github.com/xuankuzcr/FAST-Calib2)).

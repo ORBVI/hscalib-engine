@@ -22,7 +22,7 @@ PATTERNS = {
     "URL with credentials": re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"),
     "internal host": re.compile(r"(?i)harbor\.|\.corp\b|\.lan\b|\.intranet\b"),
     "private IPv4": re.compile(r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b"),
-    "developer home": re.compile(r"/Users/[A-Za-z0-9_.-]+|/home/(?!orbvi\b)[A-Za-z0-9_.-]+|[A-Z]:\\\\Users\\\\"),
+    "developer home": re.compile(r"/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+|[A-Z]:\\\\Users\\\\"),
 }
 # Internal organisation, host and group names, stored only as SHA-256 of the lower-case word so
 # this public file does not spell them out. CI may add more through HSCALIB_PRIVATE_TERMS_SHA256
@@ -42,10 +42,7 @@ def private_terms(line):
             if hashlib.sha256(candidate.encode()).hexdigest() in PRIVATE_TERMS_SHA256:
                 yield word
                 break
-# Public product defaults that are part of the device contract, not infrastructure.
-ALLOWED = {
-    "private IPv4": {"192.168.3.100"},
-}
+ALLOWED: dict[str, set[str]] = {}
 SKIP = {"LICENSE", "tools/check_public.py"}
 
 

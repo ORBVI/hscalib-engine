@@ -16,7 +16,6 @@ import math
 from pathlib import Path
 import re
 import subprocess
-import time
 
 
 # Camera models of kalibr_calibrate_cameras.
@@ -185,35 +184,6 @@ def save(path, data):
     temporary = path.with_suffix('.json.tmp')
     temporary.write_text(json.dumps(data, allow_nan=False, indent=2) + '\n')
     temporary.replace(path)
-
-
-def solve(source, kalibr, opencv_version=None):
-    """Job step: solve every exported bag with its own parameter set (``parameters.solve``)."""
-    request = json.loads(source.read_text())
-    root = source.parent
-    out = root / 'output'
-    progress = root / 'solve-progress.json'
-    sets = request['parameters']['solve']
-    solves = []
-    for exported in request['export_dependencies']:
-        pair = exported['pair_id']
-        # Kalibr writes its reports beside the bag. Keep the inputs untouched.
-        bag = out / f'{pair}.bag'
-        bag.symlink_to(root / 'inputs' / bag.name)
-
-        def report(stage, pair=pair):
-            state = json.loads(progress.read_text())
-            state.update(vins_pair_id=pair, vins_stage=stage, updated_unix_ms=round(time.time() * 1000))
-            save(progress, state)
-            print(f'pair {pair}: {stage}', flush=True)
-
-        try:
-            solves.append(dict(pair_id=pair, **solve_bag(kalibr, bag, sets[str(pair)], report)))
-        finally:
-            bag.unlink()
-    save(out / 'kalibr-results.json', dict(
-        pairs=[s.pop('camchain_imucam') for s in solves], solves=solves,
-        **({'opencv_version': opencv_version} if opencv_version else {})))
 
 
 def main(argv, kalibr, opencv_version=None):
