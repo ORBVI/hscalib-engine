@@ -108,7 +108,7 @@ jobs:
 
   kalibr-macos:
     name: Kalibr ROS-free native build (macOS arm64)
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         shell: bash -el {0}

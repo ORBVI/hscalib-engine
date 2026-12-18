@@ -90,6 +90,25 @@ PyYAML, matplotlib, python-igraph and `rosbags` ≥ 0.9.20, as declared in
 Arguments and products are those of the former container runner (`--job-input` appended by the
 worker; `output/{pair}.bag`, `bag-report.json`, `{pair}-{stage}.log`, `kalibr-results.json`).
 
+**Solve parameters.** `hscalib_core/vins_solve.py` implements the 4VL four-direction solve with
+the flags of the former 4VL container runner, for each of the four camera pairs:
+
+| Stage | Flags |
+| --- | --- |
+| camera | whole bag, `--models pinhole-radtan pinhole-radtan` |
+| IMU–camera | whole bag, `--max-iter` from the job (`max_iterations`), `--timeoffset-padding 0.08`, IMU noise and rate from the frozen `inputs/imu.yaml`: `config.vins.imu_yaml`, by default `config/vins/icm42688.yaml` (200 Hz) |
+
+The padding is 0.08 s rather than Kalibr's 0.03 s because at 20 Hz the initial IMU–camera
+correlation can be off by one frame (about 50 ms).
+
+The 4V Lite front-right solve (`solve_profile: lite_front_right`) is a different profile and is
+rejected. Historical production jobs of that profile used a time window (`--bag-from-to`, 96 s),
+`--bag-freq 15`, `--timeoffset-padding 0.03` and an IMU file with the measured rate. Their runner
+belongs to a Lite release whose source is not in this repository, and how it chose the time window
+is not recorded. The Kalibr readers select frames for `--bag-from-to` and `--bag-freq` exactly as the
+original Kalibr does (`kalibr_common.DatasetSource.seconds`), so those flags reproduce historical
+frame selections once the profile is added.
+
 ## Usage
 
 Python 3.10+, no runtime dependencies. Put the repository root on `PYTHONPATH`:
