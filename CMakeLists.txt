@@ -7,6 +7,7 @@ cmake_minimum_required(VERSION 3.16)
 project(hscalib_engine_native NONE)
 include(ExternalProject)
 
+option(HSCALIB_WITH_TSCM "Build TSCM (Triple Sphere multi-camera calibration)" ON)
 option(HSCALIB_WITH_FAST "Build ROS-free FAST-Calib2 (fast_calib, rig_calib, fast_visualize)" ON)
 option(HSCALIB_WITH_KALIBR "Build ROS-free Kalibr native core and Python extensions" OFF)
 option(HSCALIB_BUILD_TESTING "Build and run each tool's own tests" ON)
@@ -34,6 +35,16 @@ if(HSCALIB_BUILD_TESTING)
   set(test_step TEST_BEFORE_INSTALL TRUE TEST_COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure)
 else()
   set(test_step TEST_COMMAND "")
+endif()
+
+if(HSCALIB_WITH_TSCM)
+  # Installs TSCM_Calib into <prefix>/bin; the SDK calibration component compiles the sources.
+  ExternalProject_Add(tscm
+    SOURCE_DIR ${CMAKE_SOURCE_DIR}/algorithms/tscm
+    BINARY_DIR ${CMAKE_BINARY_DIR}/tscm
+    BUILD_ALWAYS ON  # source edits must rebuild; the sub-build's own dependency tracking keeps it incremental
+    CMAKE_ARGS ${forwarded}
+    ${test_step})
 endif()
 
 if(HSCALIB_WITH_FAST)

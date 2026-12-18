@@ -36,7 +36,7 @@ jobs:
         run: python -W error::ResourceWarning -m unittest discover -s rosfree/tests
 
   native:
-    name: FAST-Calib2 (build + CTest)
+    name: TSCM and FAST-Calib2 (build + CTest)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -47,10 +47,44 @@ jobs:
             libopencv-dev libopencv-contrib-dev libceres-dev libeigen3-dev libpcl-dev libgtest-dev
       - name: Superbuild with tests
         run: |
-          cmake -S . -B build -G Ninja -DHSCALIB_WITH_FAST=ON -DHSCALIB_BUILD_TESTING=ON
+          cmake -S . -B build -G Ninja -DHSCALIB_WITH_TSCM=ON -DHSCALIB_WITH_FAST=ON -DHSCALIB_BUILD_TESTING=ON
           cmake --build build
       - name: Installed tools
         run: ls -l build/stage/bin
+
+  tscm:
+    name: TSCM (${{ matrix.os }}, build + CTest)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/../vcpkg-binary-cache,readwrite
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install opencv@4 ceres-solver
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -S algorithms/tscm -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix opencv@4)"
+      - name: vcpkg binary cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../vcpkg-binary-cache
+          key: vcpkg-tscm-${{ runner.os }}-${{ hashFiles('algorithms/tscm/vcpkg.json') }}
+      - name: Configure (Windows, vcpkg manifest)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "${{ github.workspace }}/../vcpkg-binary-cache" | Out-Null
+          cmake -S algorithms/tscm -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
 
   kalibr-linux:
     name: Kalibr ROS-free native build (Ubuntu 22.04)

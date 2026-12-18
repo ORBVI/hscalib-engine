@@ -1,17 +1,26 @@
 # Imported algorithm sources
 
-Each directory is a source snapshot (no history) of the repository named below, with the
-changes listed. Each keeps its own license; the MPL-2.0 license at the repository root covers
-the engine's own files only: `hscalib_core/`, `scripts/`, `tools/`, `tests/`, `config/`, the root
-`CMakeLists.txt` and `pyproject.toml`, and `.github/`.
+`fast_calib/` and `kalibr/` are source snapshots (no history) of the repositories named below,
+with the changes listed; each keeps its own license. `tscm/` is ORBVI's own clean-room
+implementation and, like the engine's own files (`hscalib_core/`, `scripts/`, `tools/`, `tests/`,
+`config/`, the root `CMakeLists.txt` and `pyproject.toml`, and `.github/`), is covered by the
+MPL-2.0 license at the repository root.
 
 | Directory | Source | Snapshot | License |
 | --- | --- | --- | --- |
+| `tscm/` | ORBVI clean-room implementation of the OmniVidar (CVPR 2023) Triple Sphere calibration, see `tscm/docs/DESIGN.md` | – | MPL-2.0 (repository `LICENSE`) |
 | `fast_calib/` | ORBVI ROS-free port of [FAST-Calib2](https://github.com/xuankuzcr/FAST-Calib2) (fork: [ORBVI/FAST-Calib2](https://github.com/ORBVI/FAST-Calib2)) | `29a502a` (2026-12-18) | GPL-2.0 (`fast_calib/LICENSE`) |
 | `kalibr/` | ORBVI ROS-free port of [Kalibr](https://github.com/ethz-asl/kalibr) (numerical baseline `94bb843`) | `638c772` + macOS build fixes `fe4b55e`, `2ab2064`, `ed0b978` | BSD-3-Clause (`kalibr/LICENSE`), except the LGPL-3.0-or-later parts listed below (`kalibr/COPYING.LESSER`, `kalibr/COPYING`) |
 
 ## Changes made on import (2026-12-18, ORBVI)
 
+- `tscm/` (2026-12-18): the earlier snapshot of the TSCM_Calib repository (which combined
+  third-party code without a license with ORBVI code) was replaced by a clean-room
+  implementation written from the OmniVidar paper and public library documentation. Only
+  ORBVI-written files were kept: `calibration_options.*`, `calibration_transform.*`,
+  `calibration_solver.*` (calibration body rewritten), `tests/test_calibration_*.cpp`,
+  `tests/test_headless_build.sh`. The public API, result formats and command line are unchanged;
+  see `tscm/docs/DESIGN.md`.
 - `fast_calib/`: removed internal design/usage notes (`docs/`, `CLAUDE.md`) and README images
   (`pics/`, except the board drawing `pics/FAST-Calib2_board.pdf`); the optional reference-data
   directory is now an explicit parameter (`ORBVI_REFERENCE_DATA`, default empty) and the tests
@@ -92,3 +101,13 @@ the documentation of binary distributions, and the acknowledgement in `kalibr/LI
 advertising materials that mention the software.
 
 Change these directories here; the original repositories are to be archived read-only.
+
+## Third-party dependencies of `tscm/`
+
+Linked, not vendored; none of their code is copied into this directory.
+
+| Dependency | Used for | License |
+| --- | --- | --- |
+| [OpenCV](https://opencv.org) 4.x (`core`, `imgproc`, `imgcodecs`, `calib3d`) | image I/O, `findChessboardCornersSB` checkerboard detection | Apache-2.0 (4.5+) |
+| [Ceres Solver](http://ceres-solver.org) ≥ 2.0 | nonlinear least squares, automatic differentiation, rotations | BSD-3-Clause |
+| [Eigen](https://eigen.tuxfamily.org) 3.3+ | linear algebra (SVD) | MPL-2.0 |

@@ -24,6 +24,7 @@ each consumer.
 | `scripts/kalibr_native.py` | VINS `export_vins` / `solve_vins` runner on the native Kalibr build |
 | `scripts/inspect_mcap_crc.py` | Read-only MCAP CRC diagnosis used after a recording read error |
 | `config/vins/icm42688.yaml` | Default frozen IMU noise model for the VINS solve |
+| `algorithms/tscm/` | TSCM multi-camera (Triple Sphere fisheye) calibration used by station A, implemented from the OmniVidar paper ([design](algorithms/tscm/docs/DESIGN.md)) |
 | `algorithms/fast_calib/` | FAST-Calib2: `fast_calib`, `rig_calib`, `fast_visualize` for station B |
 | `algorithms/kalibr/` | Kalibr camera and camera–IMU calibration used by VINS |
 
@@ -39,7 +40,7 @@ configuration.
 ## Building the native tools
 
 ```bash
-cmake -S . -B build -G Ninja -DHSCALIB_WITH_KALIBR=ON   # FAST is on by default; Ninja avoids the macOS make 3.81 jobserver failure
+cmake -S . -B build -G Ninja -DHSCALIB_WITH_KALIBR=ON   # TSCM and FAST are on by default; Ninja avoids the macOS make 3.81 jobserver failure
 cmake --build build                          # builds, runs each tool's tests, installs to build/stage
 ```
 
@@ -89,7 +90,8 @@ callers pass their own limits per job.
 
 ## License
 
-- Engine files: `hscalib_core/`, `scripts/`, `tools/`, `tests/`, `config/`, the root
+- Engine files: `hscalib_core/`, `scripts/`, `tools/`, `tests/`, `config/`, `algorithms/tscm/`
+  (ORBVI clean-room implementation), the root
   `CMakeLists.txt` and `pyproject.toml`, and `.github/`: [MPL-2.0](LICENSE).
 - `algorithms/fast_calib/`: GPL-2.0 ([FAST-Calib2](https://github.com/xuankuzcr/FAST-Calib2)).
 - `algorithms/kalibr/`: BSD-3-Clause ([LICENSE](algorithms/kalibr/LICENSE)) plus LGPL-3.0-or-later
