@@ -34,15 +34,11 @@ OPTIMIZER2 = (
 
 
 class StandaloneCMakeContractTest(unittest.TestCase):
-    def test_native_build_has_a_catkin_free_cmake_entry(self):
+    def test_native_build_has_a_standalone_cmake_entry(self):
         self.assertTrue(CMAKE_ENTRY.is_file())
         source = CMAKE_ENTRY.read_text(encoding="utf-8")
         self.assertIn("project(kalibr_rosfree_native", source)
-        self.assertNotRegex(source, re.compile(r"\bcatkin\b", re.IGNORECASE))
-        self.assertNotRegex(
-            source,
-            re.compile(r"\b(rosbag|roslib|rospy|roscpp)\b", re.IGNORECASE),
-        )
+        # ROS build/runtime references anywhere in the engine are rejected by tools/check_no_ros.py.
 
     def test_build_exports_every_binding_used_by_camera_imu_calibration(self):
         source = CMAKE_ENTRY.read_text(encoding="utf-8")
@@ -73,7 +69,6 @@ class StandaloneCMakeContractTest(unittest.TestCase):
         self.assertIn("ARG BASE_IMAGE=ubuntu:20.04", source)
         self.assertIn("FROM ${BASE_IMAGE}", source)
         self.assertIn("python3-opencv", source)
-        self.assertNotRegex(source, re.compile(r"\b(ros-|catkin)", re.IGNORECASE))
 
     def test_native_build_script_runs_build_import_smoke_and_install(self):
         self.assertTrue(BUILD_SCRIPT.is_file())
@@ -81,10 +76,6 @@ class StandaloneCMakeContractTest(unittest.TestCase):
         self.assertIn("kalibr_rosfree_import_smoke", source)
         self.assertIn("cmake --install", source)
         self.assertIn("KalibrBindings.load()", source)
-        self.assertNotRegex(
-            source,
-            re.compile(r"\b(rosbag|roslib|rospy|roscpp|catkin)\b", re.IGNORECASE),
-        )
 
     def test_install_exports_relocatable_private_launcher(self):
         self.assertTrue(LAUNCHER.is_file())

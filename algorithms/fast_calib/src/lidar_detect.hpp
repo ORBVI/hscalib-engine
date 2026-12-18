@@ -9,10 +9,6 @@ which is included as part of this source code package.
 #define LIDAR_DETECT_HPP
 #define PCL_NO_PRECOMPILE
 
-#ifdef FAST_CALIB_WITH_ROS
-#include <sensor_msgs/PointCloud2.h>
-#include <geometry_msgs/PointStamped.h>
-#endif
 #include <Eigen/Dense>
 #include "fast_calib_platform.h"
 #include <pcl/filters/voxel_grid.h>
@@ -572,7 +568,7 @@ private:
                                              foreground_low, high_quantile,
                                              threshold);
 
-        // A rosbag usually contains many complete scans.  Keep scan boundaries
+        // An export usually contains many complete scans.  Keep scan boundaries
         // while grouping by ring; sorting all scans of one ring together creates
         // false intensity transitions between measurements from different frames.
         std::unordered_map<std::uint64_t, std::vector<int>> indices_by_scan_ring;
@@ -2179,29 +2175,6 @@ private:
     }
 
 public:
-#ifdef FAST_CALIB_WITH_ROS
-    ros::Publisher filtered_pub_;
-    ros::Publisher plane_pub_;
-    ros::Publisher annulus_pub_;
-    ros::Publisher boundary_pub_;
-    ros::Publisher aligned_pub_;
-    ros::Publisher edge_pub_;
-    ros::Publisher center_z0_pub_;
-    ros::Publisher center_pub_;
-
-    // 构造 LiDAR 检测器并初始化 ROS 调试点云发布器
-    LidarDetect(ros::NodeHandle &nh, Params &params) : LidarDetect(params)
-    {
-        filtered_pub_ = nh.advertise<sensor_msgs::PointCloud2>("filtered_cloud", 1);
-        plane_pub_ = nh.advertise<sensor_msgs::PointCloud2>("plane_cloud", 1);
-        annulus_pub_ = nh.advertise<sensor_msgs::PointCloud2>("annulus_cloud", 1);
-        boundary_pub_ = nh.advertise<sensor_msgs::PointCloud2>("boundary_cloud", 1);
-        aligned_pub_ = nh.advertise<sensor_msgs::PointCloud2>("aligned_cloud", 1);
-        edge_pub_ = nh.advertise<sensor_msgs::PointCloud2>("edge_cloud", 1);
-        center_z0_pub_ = nh.advertise<sensor_msgs::PointCloud2>("center_z0_cloud", 10);
-        center_pub_ = nh.advertise<sensor_msgs::PointCloud2>("center_cloud", 10);
-    }
-#endif
 
     // 构造 LiDAR 检测器并读取参数
     explicit LidarDetect(Params &params)

@@ -1,11 +1,9 @@
-import cv_bridge
-import cv2
-import rosbag
 import os
 import numpy as np
-import pylab as pl
 import aslam_cv as acv
 import sm
+
+from . import DatasetSource as source
 
 
 class BagImageDatasetReaderIterator(object):
@@ -31,64 +29,45 @@ class BagImageDatasetReaderIterator(object):
 
 
 class BagImageDatasetReader(object):
+  """Image stream of a dataset directory or a ROS1 bag (see ``DatasetSource``)."""
+
   def __init__(self, bagfile, imagetopic, bag_from_to=None, perform_synchronization=False, bag_freq=None):
     self.bagfile = bagfile
     self.topic = imagetopic
     self.stream_id = imagetopic
     self.perform_synchronization = perform_synchronization
-    self.bag = rosbag.Bag(bagfile)
-    self.uncompress = None
     if imagetopic is None:
-      raise RuntimeError(
-          "Please pass in a topic name referring to the image stream in the bag file\n{0}".format(self.bag))
+      raise RuntimeError("Please pass in the name of the image stream in {0}".format(bagfile))
 
-    self.CVB = cv_bridge.CvBridge()
-    # Get the message indices
-    conx = self.bag._get_connections(topics=imagetopic)
-    indices = self.bag._get_indexes(conx)
+    self.timestamp_corrector = sm.DoubleTimestampCorrector()
+    if source.is_bag(bagfile):
+      self.root = None
+      rows = source.bag_messages(bagfile, imagetopic)
+      if perform_synchronization:
+        for header_ns, record_ns, _, _ in sorted(rows, key=lambda row: row[1]):  # record order, as before
+          self.timestamp_corrector.correctTimestamp(header_ns / 1e9, record_ns / 1e9)
+      self._rows = [(header_ns, (msgtype, message)) for header_ns, _, msgtype, message in rows]
+    else:
+      if perform_synchronization:
+        raise RuntimeError("perform_synchronization needs record timestamps; a dataset directory has none")
+      self.root = os.path.abspath(bagfile)
+      self._rows = source.directory_images(self.root, imagetopic)
 
-    try:
-      self.index = next(indices)
-    except:
-      raise RuntimeError("Could not find topic {0} in {1}.".format(imagetopic, self.bagfile))
+    # Rows are sorted by header time, as the original reader sorted the bag index.
+    self.index = list(range(len(self._rows)))
+    self.indices = np.arange(len(self._rows))
 
-    self.indices = np.arange(len(self.index))
-
-    # sort the indices by header.stamp
-    self.indices = self.sortByTime(self.indices)
-
-    # go through the bag and remove the indices outside the timespan [bag_start_time, bag_end_time]
     if bag_from_to:
       self.indices = self.truncateIndicesFromTime(self.indices, bag_from_to)
 
-    # go through and remove indices not at the correct frequency
     if bag_freq:
       self.indices = self.truncateIndicesFromFreq(self.indices, bag_freq)
 
-  # sort the ros messegaes by the header time not message time
-  def sortByTime(self, indices):
-    self.timestamp_corrector = sm.DoubleTimestampCorrector()
-    timestamps = list()
-    for idx in self.indices:
-      topic, data, stamp = self.bag._read_message(self.index[idx].position)
-      timestamp = data.header.stamp.secs * 1e9 + data.header.stamp.nsecs
-      timestamps.append(timestamp)
-      if self.perform_synchronization:
-        self.timestamp_corrector.correctTimestamp(data.header.stamp.to_sec(),
-                                                  stamp.to_sec())
-
-    sorted_tuples = sorted(zip(timestamps, indices))
-    sorted_indices = [tuple_value[1] for tuple_value in sorted_tuples]
-    return sorted_indices
+  def _seconds(self, idx):
+    return self._rows[idx][0] / 1e9
 
   def truncateIndicesFromTime(self, indices, bag_from_to):
-    # get the timestamps
-    timestamps = list()
-    for idx in self.indices:
-      topic, data, stamp = self.bag._read_message(self.index[idx].position)
-      timestamp = data.header.stamp.secs + data.header.stamp.nsecs / 1.0e9
-      timestamps.append(timestamp)
-
+    timestamps = [self._seconds(idx) for idx in self.indices]
     bagstart = min(timestamps)
     baglength = max(timestamps) - bagstart
 
@@ -111,7 +90,6 @@ class BagImageDatasetReader(object):
     return valid_indices
 
   def truncateIndicesFromFreq(self, indices, freq):
-
     # some value checking
     if freq < 0.0:
       raise RuntimeError("Frequency {0} Hz is smaller 0".format(freq))
@@ -120,8 +98,7 @@ class BagImageDatasetReader(object):
     timestamp_last = -1
     valid_indices = []
     for idx in self.indices:
-      topic, data, stamp = self.bag._read_message(self.index[idx].position)
-      timestamp = data.header.stamp.secs + data.header.stamp.nsecs / 1.0e9
+      timestamp = self._seconds(idx)
       if timestamp_last < 0.0:
         timestamp_last = timestamp
         valid_indices.append(idx)
@@ -134,7 +111,6 @@ class BagImageDatasetReader(object):
     return valid_indices
 
   def __iter__(self):
-    # Reset the bag reading
     return self.readDataset()
 
   def readDataset(self):
@@ -149,61 +125,13 @@ class BagImageDatasetReader(object):
     return len(self.indices)
 
   def getImage(self, idx):
-    topic, data, stamp = self.bag._read_message(self.index[idx].position)
+    ns, payload = self._rows[idx]
     if self.perform_synchronization:
-      timestamp = acv.Time(self.timestamp_corrector.getLocalTime(
-          data.header.stamp.to_sec()))
+      timestamp = acv.Time(self.timestamp_corrector.getLocalTime(ns / 1e9))
     else:
-      timestamp = acv.Time(data.header.stamp.secs,
-                           data.header.stamp.nsecs)
-    if data._type == 'mv_cameras/ImageSnappyMsg':
-      if self.uncompress is None:
-        from snappy import uncompress
-        self.uncompress = uncompress
-      img_data = np.reshape(self.uncompress(np.fromstring(
-          data.data, dtype='uint8')), (data.height, data.width), order="C")
-    elif data._type == 'sensor_msgs/CompressedImage':
-      # compressed images only have either mono or BGR normally (png and jpeg)
-      # https://github.com/ros-perception/vision_opencv/blob/906d326c146bd1c6fbccc4cd1268253890ac6e1c/cv_bridge/src/cv_bridge.cpp#L480-L506
-      img_data = np.array(self.CVB.compressed_imgmsg_to_cv2(data))
-      if len(img_data.shape) > 2 and img_data.shape[2] == 3:
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BGR2GRAY)
-    elif data._type == 'sensor_msgs/Image':
-      if data.encoding == "16UC1" or data.encoding == "mono16":
-        image_16u = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = (image_16u / 256).astype("uint8")
-      elif data.encoding == "8UC1" or data.encoding == "mono8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-      elif data.encoding == "8UC3" or data.encoding == "bgr8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BGR2GRAY)
-      elif data.encoding == "rgb8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_RGB2GRAY)
-      elif data.encoding == "8UC4" or data.encoding == "bgra8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BGRA2GRAY)
-      # bayes encodings conversions from
-      # https://github.com/ros-perception/image_pipeline/blob/6caf51bd4484ae846cd8a199f7a6a4b060c6373a/image_proc/src/libimage_proc/processor.cpp#L70
-      elif data.encoding == "bayer_rggb8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BAYER_BG2GRAY)
-      elif data.encoding == "bayer_bggr8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BAYER_RG2GRAY)
-      elif data.encoding == "bayer_gbrg8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BAYER_GR2GRAY)
-      elif data.encoding == "bayer_grbg8":
-        img_data = np.array(self.CVB.imgmsg_to_cv2(data))
-        img_data = cv2.cvtColor(img_data, cv2.COLOR_BAYER_GB2GRAY)
-      else:
-        raise RuntimeError(
-            "Unsupported Image Encoding: '{}'\nSupported are: "
-            "16UC1 / mono16, 8UC1 / mono8, 8UC3 / rgb8 / bgr8, 8UC4 / bgra8, "
-            "bayer_rggb8, bayer_bggr8, bayer_gbrg8, bayer_grbg8".format(data.encoding))
+      timestamp = acv.Time(ns // source.NS, ns % source.NS)
+    if self.root is None:
+      img_data = source.decode_image_message(*payload)
     else:
-      raise RuntimeError(
-        "Unsupported Image Type: '{}'\nSupported are: "
-        "mv_cameras/ImageSnappyMsg, sensor_msgs/CompressedImage, sensor_msgs/Image".format(data._type))
+      img_data = source.read_image_file(self.root, payload)
     return (timestamp, img_data)

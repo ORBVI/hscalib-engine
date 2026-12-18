@@ -5,7 +5,7 @@ from .TargetExtractor import *
 
 
 def __getattr__(name):
-    """Load legacy rosbag readers only when the legacy CLI asks for them."""
+    """Load the dataset readers (OpenCV, optional rosbags) only when a CLI asks for them."""
     if name == "BagImageDatasetReader":
         from .ImageDatasetReader import BagImageDatasetReader
         return BagImageDatasetReader

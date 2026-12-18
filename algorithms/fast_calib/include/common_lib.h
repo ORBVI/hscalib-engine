@@ -15,12 +15,6 @@ which is included as part of this source code package.
 #include <pcl/filters/extract_indices.h>
 #include <pcl/common/transforms.h>
 #include <pcl/filters/passthrough.h>
-#ifdef FAST_CALIB_WITH_ROS
-#include <pcl_ros/point_cloud.h>
-#include <pcl_ros/filters/passthrough.h>
-#include <pcl_conversions/pcl_conversions.h>
-#include <tf/tf.h>
-#endif
 #include <pcl/filters/statistical_outlier_removal.h>
 #include <pcl/features/boundary.h>
 #include <pcl/features/normal_3d.h>
@@ -105,7 +99,7 @@ struct Params {
   string image_path;
   string bag_path;
   string lidar_topic;
-  string lidar_export_dir;  // ROS-free input: hscalib-b-export-v1 dataset directory
+  string lidar_export_dir;  // hscalib-b-export-v1 dataset directory
   string lidar_forward_axis;
   string lidar_up_axis;
   string output_path;
@@ -122,7 +116,7 @@ struct Params {
   }
 };
 
-// 读取参数。ParamSource 为 ros::NodeHandle 或 JsonParamSource。
+// 读取参数。ParamSource 为 JsonParamSource（参数名与上游节点一致）。
 template <class ParamSource>
 Params loadParameters(ParamSource &nh) {
   Params params;
@@ -229,7 +223,7 @@ int cameraIndexFromName(const std::string& name, const std::string& image_path)
   return std::stoi(match[1].str());
 }
 
-// Called only by the camera acquisition entry point; lidar_center_test remains
+// Called only by the camera acquisition entry point, so LiDAR-only tools stay
 // usable without an image or a camera configuration installed on the host.
 template <class ParamSource>
 orbvi::CameraRig loadCameraCalibration(ParamSource& nh, Params& params)

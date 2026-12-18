@@ -257,7 +257,7 @@ class CameraParameters(ParametersBase):
         self.data["rostopic"] = topic
 
     # Middleware-neutral stream identifier. Legacy Kalibr YAML files use
-    # ``rostopic``; keep that as a read-only fallback for the rosbag CLI.
+    # ``rostopic``; keep that as a read-only fallback for the bag-style CLIs.
     def checkStreamId(self, stream_id):
         if not isinstance(stream_id, str) or not stream_id:
             self.raiseError("stream_id has to be a non-empty string")
@@ -462,7 +462,7 @@ class ImuParameters(ParametersBase):
         self.data["rostopic"] = topic
 
     # Middleware-neutral stream identifier. Legacy Kalibr YAML files use
-    # ``rostopic``; keep that as a read-only fallback for the rosbag CLI.
+    # ``rostopic``; keep that as a read-only fallback for the bag-style CLIs.
     def checkStreamId(self, stream_id):
         if not isinstance(stream_id, str) or not stream_id:
             self.raiseError("stream_id has to be a non-empty string")

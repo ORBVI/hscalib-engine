@@ -8,11 +8,7 @@ This file is subject to the terms and conditions outlined in LICENSE.
 #include "orbvi/calibration_io.h"
 #include "fast_calib_platform.h"
 
-#ifdef FAST_CALIB_WITH_ROS
-using ParamSource = ros::NodeHandle;
-#else
 using ParamSource = JsonParamSource;
-#endif
 
 namespace {
 orbvi::ResidualStatistics summarize(const std::vector<double>& values) {
@@ -105,11 +101,7 @@ int runFastCalib(ParamSource& nh) {
 
     active_code = orbvi::ExitCode::CameraQuality;
     active_step = "board_pose";
-#ifdef FAST_CALIB_WITH_ROS
-    QRDetectPtr qr(new QRDetect(nh, params));
-#else
     QRDetectPtr qr(new QRDetect(params));
-#endif
     pcl::PointCloud<pcl::PointXYZ>::Ptr camera_centers(new pcl::PointCloud<pcl::PointXYZ>);
     qr->detect_qr(image, camera_centers);
     metrics.push_back({"board_marker_count", static_cast<double>(qr->observation_.ids.size()),
@@ -125,11 +117,7 @@ int runFastCalib(ParamSource& nh) {
 
     active_code = orbvi::ExitCode::LidarQuality;
     active_step = "annulus_detection";
-#ifdef FAST_CALIB_WITH_ROS
-    LidarDetectPtr lidar(new LidarDetect(nh, params));
-#else
     LidarDetectPtr lidar(new LidarDetect(params));
-#endif
     pcl::PointCloud<pcl::PointXYZ>::Ptr unordered_lidar(new pcl::PointCloud<pcl::PointXYZ>);
     if (data->lidar_type_ == LiDARType::Solid) lidar->detect_solid_lidar(cloud, unordered_lidar);
     else lidar->detect_mech_lidar(cloud, unordered_lidar);
@@ -228,8 +216,7 @@ int runFastCalib(ParamSource& nh) {
 
     pcl::PointCloud<pcl::PointXYZ>::Ptr aligned(new pcl::PointCloud<pcl::PointXYZ>);
     alignPointCloud(ordered_lidar, aligned, transformation);
-#ifndef FAST_CALIB_WITH_ROS
-    // Without ROS the debug topics become PCD files beside report.json.
+    // Debug clouds (the upstream RViz topics) are written as PCD files beside report.json.
     const std::filesystem::path debug_dir = std::filesystem::path(run_directory) / "debug";
     std::filesystem::create_directories(debug_dir);
     auto save = [&](const auto& points, const std::string& name) {
@@ -248,47 +235,13 @@ int runFastCalib(ParamSource& nh) {
     save(colored, "colored_cloud");
     ROS_INFO_STREAM("[Output] Debug clouds: " << debug_dir.string());
     return status;
-#else
-    ros::Publisher color_pub = nh.advertise<sensor_msgs::PointCloud2>("colored_cloud", 1);
-    ros::Publisher aligned_pub = nh.advertise<sensor_msgs::PointCloud2>("aligned_lidar_centers", 1);
-    ros::Rate rate(1);
-    while (ros::ok()) {
-      auto publish = [](const auto& points, ros::Publisher& publisher, const std::string& frame) {
-        sensor_msgs::PointCloud2 message;
-        pcl::toROSMsg(*points, message);
-        message.header.stamp = ros::Time::now();
-        message.header.frame_id = frame;
-        publisher.publish(message);
-      };
-      publish(camera_centers, qr->qr_pub_, params.camera_name);
-      publish(ordered_lidar, lidar->center_pub_, "lidar");
-      publish(lidar->getFilteredCloud(), lidar->filtered_pub_, "lidar");
-      publish(lidar->getPlaneCloud(), lidar->plane_pub_, "lidar");
-      publish(lidar->getAnnulusOriginalCloud(), lidar->annulus_pub_, "lidar");
-      publish(lidar->getBoundaryOriginalCloud(), lidar->boundary_pub_, "lidar");
-      publish(lidar->getAlignedCloud(), lidar->aligned_pub_, "board_aligned");
-      publish(lidar->getEdgeCloud(), lidar->edge_pub_, "board_aligned");
-      publish(lidar->getCenterZ0Cloud(), lidar->center_z0_pub_, "board_aligned");
-      publish(aligned, aligned_pub, params.camera_name);
-      publish(colored, color_pub, params.camera_name);
-      ros::spinOnce();
-      rate.sleep();
-    }
-    return status;
-#endif
   } catch (const std::exception& error) {
     return fail(active_code, active_step, 0, 1, error.what());
   }
 }
 
 int main(int argc, char** argv) {
-#ifdef FAST_CALIB_WITH_ROS
-  ros::init(argc, argv, "fast_calib");
-  ros::NodeHandle nh;
-  return runFastCalib(nh);
-#else
-  // ROS-free entry: the same parameter names as the ROS node, read from one
-  // JSON/YAML object. Exit codes and output files are unchanged.
+  // Parameters use the upstream node's names, read from one JSON/YAML object. Exit codes and output files are unchanged.
   if (argc != 3 || std::string(argv[1]) != "--params") {
     std::cerr << "usage: " << argv[0] << " --params <params.json>" << std::endl;
     return static_cast<int>(orbvi::ExitCode::Input);
@@ -300,5 +253,4 @@ int main(int argc, char** argv) {
     ROS_ERROR_STREAM("[Config] " << error.what());
     return static_cast<int>(orbvi::ExitCode::Input);
   }
-#endif
 }

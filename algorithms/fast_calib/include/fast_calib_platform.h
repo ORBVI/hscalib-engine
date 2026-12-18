@@ -1,14 +1,11 @@
-// Platform layer shared by the ROS node and the ROS-free command line tool.
+// Platform layer of the command line frontend.
 //
-// With FAST_CALIB_WITH_ROS the original ROS headers are used unchanged.  Without
-// it, ROS_* logging goes to stderr and JsonParamSource provides the subset of
-// ros::NodeHandle::param/getParam that the frontend uses, so parameter names,
-// defaults and type rules stay identical between both builds.
+// ROS_* logging macros (kept so the upstream frontend sources stay unchanged)
+// go to stderr, and JsonParamSource provides the param/getParam subset the
+// frontend uses, with the parameter names, defaults and type rules of the
+// original upstream node.
 #pragma once
 
-#ifdef FAST_CALIB_WITH_ROS
-#include <ros/ros.h>
-#else
 #include <opencv2/core/persistence.hpp>
 #include <cstdio>
 #include <iostream>
@@ -101,4 +98,3 @@ class JsonParamSource {
 
   cv::FileStorage storage_;
 };
-#endif

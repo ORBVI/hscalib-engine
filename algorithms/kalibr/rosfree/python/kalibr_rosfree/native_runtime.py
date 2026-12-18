@@ -65,7 +65,7 @@ def _sensor_options() -> SimpleNamespace:
 
 
 class NativeKalibrRuntime:
-    """Run the upstream optimizer without rosbag, ROS names, or board writes."""
+    """Run the upstream optimizer without bag files, ROS names, or board writes."""
 
     def __init__(self, *, bindings: Optional[KalibrBindings] = None) -> None:
         self._bindings = bindings

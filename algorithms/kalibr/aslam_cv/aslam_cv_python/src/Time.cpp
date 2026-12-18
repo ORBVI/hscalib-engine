@@ -26,7 +26,7 @@ void exportTimeAndDuration() {
           .def("fromNSec", &Time::fromNSec,
                return_value_policy<copy_non_const_reference>(),
                "Set the time from nanoseconds")
-      // These match the rospy time
+      // These match the ROS1 time API
           .def("to_sec", &Time::toSec, "Convert the current time to seconds")
           .def("from_sec", &Time::fromSec,
                return_value_policy<copy_non_const_reference>(),

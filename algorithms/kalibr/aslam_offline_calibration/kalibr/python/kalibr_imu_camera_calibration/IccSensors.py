@@ -19,7 +19,7 @@ import scipy.optimize
 
 
 def initCameraBagDataset(bagfile, stream_id, from_to, freq, perform_synchronization):
-    print("Initializing camera rosbag dataset reader:")
+    print("Initializing camera dataset reader:")
     print("\tDataset:          {0}".format(bagfile))
     print("\tStream:           {0}".format(stream_id))
     reader = kc.BagImageDatasetReader(bagfile, stream_id, bag_from_to=from_to, bag_freq=freq, \
@@ -28,7 +28,7 @@ def initCameraBagDataset(bagfile, stream_id, from_to, freq, perform_synchronizat
     return reader
 
 def initImuBagDataset(bagfile, stream_id, from_to=None, perform_synchronization=False):
-    print("Initializing imu rosbag dataset reader:")
+    print("Initializing imu dataset reader:")
     print("\tDataset:          {0}".format(bagfile))
     print("\tStream:           {0}".format(stream_id))
     reader = kc.BagImuDatasetReader(bagfile, stream_id, bag_from_to=from_to, \

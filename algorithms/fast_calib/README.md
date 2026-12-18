@@ -2,7 +2,7 @@
 
 本分支用于 **Orbvi 4VL 工位 B：四颗三球模型鱼眼 + MID360**。工位 A 的相机内外参固定，所有相机和场景联合求一个 `T_cam0_lidar`，再推导四颗相机的 FAST-LIVO2 `Rcl / Pcl`。内部和输出平移使用米；原始 `camera_config.yaml` 的 `TwcN` 表示 `T_cam0_camN`，平移从毫米自动换算为米。
 
-当前流程是 **ROS 单场景提取 `scene.json` → 合并场景 JSON → 联合求解并检查质量 → 导出四相机结果**。单场景报告只表示提取和初值检查，不是最终标定验收。在 hscalib-engine 中由 `scripts/fast_native.py` 以 JSON 参数调用（见仓库根目录 README）。
+当前流程是 **单场景提取 `scene.json` → 合并场景 JSON → 联合求解并检查质量 → 导出四相机结果**。单场景报告只表示提取和初值检查，不是最终标定验收。在 hscalib-engine 中由 `scripts/fast_native.py` 以 JSON 参数调用（见仓库根目录 README）。
 
 ## LiDAR-Camera Extrinsic Calibration with Reflective Annular Targets
 
@@ -21,17 +21,15 @@ FAST-Calib2 extends [FAST-Calib](https://github.com/hku-mars/FAST-Calib) to LiDA
 
 ## 1. Prerequisites
 
-当前纯 C++ 核心需要 C++17、CMake ≥3.16、OpenCV 4（含 ArUco）、Eigen3 和 Ceres；测试需要 GTest。ROS 入口还需要现有 ROS1 catkin、rosbag、PCL 和 Livox 消息依赖。
-
-不依赖 ROS 的后端构建：
+需要 C++17、CMake ≥3.16、OpenCV 4（含 ArUco）、Eigen3、Ceres 和 PCL 1.10+；测试需要 GTest。构建和运行都不依赖 ROS。
 
 ```bash
-cmake -S . -B build/orbvi -DFAST_CALIB_WITH_ROS=OFF -DBUILD_TESTING=ON
+cmake -S . -B build/orbvi -DBUILD_TESTING=ON
 cmake --build build/orbvi -j4
 ctest --test-dir build/orbvi --output-on-failure
 ```
 
-可选的真实数据回归通过 `ORBVI_REFERENCE_DATA`、`ORBVI_CORNERS_JSON`、`ORBVI_JOINT_JSON` 指定数据目录与夹具。目标 ROS 环境使用 `catkin_make --pkg fast_calib -DFAST_CALIB_WITH_ROS=ON`。
+可选的真实数据回归通过 `ORBVI_REFERENCE_DATA`、`ORBVI_CORNERS_JSON`、`ORBVI_JOINT_JSON` 指定数据目录与夹具。
 
 ## 2. Calibration Target
 
@@ -72,22 +70,15 @@ The final quality checks include center-to-center geometry error and annulus rad
 
 ## 4. Orbvi 运行入口
 
-准备对应同一静止板位姿的反光圆环板 rosbag 和 1280×1080 原始鱼眼图，并读取该设备工位 A 的原始相机配置。上游示例数据仍可从 [Google Drive](https://drive.google.com/drive/folders/1VnMCsGj3Gat7dxe6IION0SfS7jYNMw1g?usp=sharing) 获取；相机侧验证需使用与图像对应的三球参数。旧版圆孔板 bag 不能用于 FAST-Calib2 的反光圆环前端。
+准备对应同一静止板位姿的点云导出目录（SDK 工位 B 导出，`hscalib-b-export-v1`，含 `export.json` 和原始 Livox 帧）和 1280×1080 原始鱼眼图，并读取该设备工位 A 的原始相机配置。旧版圆孔板数据不能用于 FAST-Calib2 的反光圆环前端。
 
-显式传入单场景文件和相机名称：
+单场景提取：参数文件是一个 JSON/YAML 对象，键名与 `config/qr_params.yaml` 相同，另加 `camera_config_path`、`camera_name`、`image_path`、`lidar_export_dir` 和 `output_path`：
 
 ```bash
-roslaunch fast_calib calib.launch \
-  camera_config_path:=/var/lib/board-calib/camera_config.yaml \
-  camera_name:=cam0 \
-  image_path:=/data/board-calib/cam0_scene1.jpg \
-  bag_path:=/data/board-calib/cam0_scene1.bag \
-  lidar_topic:=/livox/lidar \
-  output_path:=/data/board-calib/output \
-  rviz:=false publish_debug:=false
+build/orbvi/fast_calib --params /data/board-calib/cam0_scene1.json
 ```
 
-每次运行写独立目录，成功时生成 `scene.json`。采集至少三个独立场景后，将日志打印的实际运行目录填入合并命令，再运行联合后端：
+每次运行写独立目录，成功时生成 `scene.json`；原先发布到 RViz 的调试点云写为同目录 `debug/*.pcd`。采集至少三个独立场景后，将日志打印的实际运行目录填入合并命令，再运行联合后端：
 
 ```bash
 python3 -I tools/merge_scene_inputs.py \
@@ -102,62 +93,8 @@ build/orbvi/rig_calib \
   --serial orbvi-4vl-001
 ```
 
-ROS 包装入口使用同一个后端，必须显式传入场景清单：
-
-```bash
-roslaunch fast_calib multi_calib.launch \
-  input_manifest_path:=/data/board-calib/combined.json \
-  output_path:=/data/board-calib/joint-output \
-  device_serial:=orbvi-4vl-001 rviz:=false
-```
-
 旧的追加圆心文本和“取最后三条”流程已删除。相机圆心按码槽对应，雷达中心通过 24 种排列建立对应，不依赖板子正装或雷达安装朝向。最终只有联合报告 `stage=joint_calibration` 且 `passed=1` 时才导出 `cam0_livo2.yaml` 至 `cam3_livo2.yaml`。
 
 板尺寸当前沿用默认值，实测尺寸和新圆环板真实数据验收仍待完成。12 场景旧数据的留一最大旋转变化约 `0.101674°`，超过默认 `0.1°` 门限，会如实判失败；数值回归通过不等于生产标定通过。
 
-Typical multi-scene target placement:
-
-
-## 5. Standalone LiDAR Center Extraction Test
-
-<details>
-<summary>Show Unit Test Usage</summary>
-
-The repository also provides a LiDAR-only test tool for checking annulus center extraction before running full camera-LiDAR calibration.
-
-Load parameters:
-
-```bash
-rosparam load config/qr_params.yaml /
-rosparam set /output_path "$(rospack find fast_calib)/output"
-```
-
-Run solid-state LiDAR data:
-
-```bash
-rosrun fast_calib lidar_center_test calib_data/avia/left.bag /livox/lidar solid
-rosrun fast_calib lidar_center_test calib_data/avia/mid.bag /livox/lidar solid
-rosrun fast_calib lidar_center_test calib_data/avia/right.bag /livox/lidar solid
-```
-
-Run mechanical LiDAR data:
-
-```bash
-rosrun fast_calib lidar_center_test calib_data/hesai-jt128/left.bag /lidar_points mech
-rosrun fast_calib lidar_center_test calib_data/hesai-jt128/mid.bag /lidar_points mech
-rosrun fast_calib lidar_center_test calib_data/hesai-jt128/right.bag /lidar_points mech
-```
-
-The test tool writes:
-
-- `*_centers.txt`: extracted annulus center coordinates
-- `*_debug_cloud.pcd`: board point cloud, annulus points, boundary points, and center markers for visualization
-
-Debug PCD colors:
-
-- Board points: intensity color map
-- Annulus points: green
-- Solid-LiDAR boundary points: red
-- Centers: white spheres
-
-</details>
+调试点云可用任意 PCD 查看器（如 `pcl_viewer`、CloudCompare）打开，或用 `fast_visualize` 生成投影证据图。

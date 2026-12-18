@@ -58,9 +58,9 @@ class NumericalCoreSeamTest(unittest.TestCase):
         self.assertNotIn("ImageDatasetReader", eager_modules)
         self.assertNotIn("ImuDatasetReader", eager_modules)
 
-    def test_runtime_binding_initializers_do_not_use_roslib(self):
+    def test_runtime_binding_initializers_do_not_load_manifests(self):
         for path in (CV_BACKEND_INIT, INCREMENTAL_INIT):
-            self.assertNotIn("roslib", path.read_text(encoding="utf-8"), str(path))
+            self.assertNotIn("load_manifest", path.read_text(encoding="utf-8"), str(path))
 
 
 if __name__ == "__main__":

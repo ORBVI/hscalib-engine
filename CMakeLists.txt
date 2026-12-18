@@ -50,7 +50,7 @@ if(HSCALIB_WITH_FAST)
   ExternalProject_Add(fast_calib
     SOURCE_DIR ${CMAKE_SOURCE_DIR}/algorithms/fast_calib
     BINARY_DIR ${CMAKE_BINARY_DIR}/fast_calib
-    CMAKE_ARGS ${forwarded} -DFAST_CALIB_WITH_ROS=OFF
+    CMAKE_ARGS ${forwarded}
     ${test_step})
 endif()
 

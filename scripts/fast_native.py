@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """ROS-free host adapter for the FAST-Calib2 station B frontend and joint solver.
 
-Drop-in replacement for the Docker image's ``runner.py``: same arguments (plus
-tool locations), same output layout, same exit codes. It needs only the Python
+Same arguments (plus tool locations), output layout and exit codes as the
+former container runner. It needs only the Python
 standard library and three native executables:
 
 * ``fast_calib --params <params.json>``: single-camera scene extraction that
@@ -128,7 +128,7 @@ def livox_header(payload: bytes) -> tuple[int, int]:
 
 
 def load_export(dataset: Path) -> dict:
-    """Check an SDK B export the way runner.py's rosbag conversion did, without converting it."""
+    """Check an SDK B export as the former bag conversion did, without converting it."""
     exported = json.loads((dataset / "export.json").read_text(encoding="utf-8"))
     if exported.get("schema_version") != EXPORT_SCHEMA or exported.get("complete") != 1:
         raise ValueError("incomplete SDK B export")

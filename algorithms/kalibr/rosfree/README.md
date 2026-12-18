@@ -2,12 +2,12 @@
 
 这个目录承载 ORBVI SDK 使用的 Kalibr ROS-free 迁移版本。上游 Kalibr 提交
 `94bb843` 仅作为数值行为基线；生产 companion 不读取 ROS bag，不接收 ROS
-topic，不依赖 `roscore`、`rosbag`、`rospy`、`roslib` 或 catkin。
+topic，构建和运行都不依赖 ROS。
 
 当前已经冻结 `orbvi-kalibr-rosfree-dataset-v1` 数据合同，并完成目录图像、
 CSV IMU reader 到原 Kalibr 相机-IMU 数值核心的注入入口。数值核心用
-`stream_id` 路由，不再要求 ROS topic；旧 rosbag reader 只在旧 CLI 被调用时
-延迟加载。standalone CMake 已能在 Ubuntu 20.04 / Python 3.8 下编译核心库和
+`stream_id` 路由，不再要求 ROS topic；上游 CLI 使用的读取器（数据集目录或经
+纯 Python `rosbags` 读取的 bag）只在 CLI 被调用时延迟加载。standalone CMake 已能在 Ubuntu 20.04 / Python 3.8 下编译核心库和
 10 个 Python 扩展，并通过构建树、安装树的相机-IMU入口导入验证。真实数据
 数值回归仍在迁移，本阶段不会向板端写入结果。
 

@@ -17,9 +17,6 @@ class QRDetect {
   int camera_index_;
 
  public:
-#ifdef FAST_CALIB_WITH_ROS
-  ros::Publisher qr_pub_;
-#endif
   cv::Mat imageCopy_;
   orbvi::TSCamera camera_model_;
   orbvi::BoardObservation observation_;
@@ -33,11 +30,6 @@ class QRDetect {
     options_.cauchy_scale_px = params.board_cauchy_scale_px;
     options_.min_markers = params.min_detected_markers;
   }
-#ifdef FAST_CALIB_WITH_ROS
-  QRDetect(ros::NodeHandle& nh, const Params& params) : QRDetect(params) {
-    qr_pub_ = nh.advertise<sensor_msgs::PointCloud2>("qr_cloud", 1);
-  }
-#endif
 
   void detect_qr(const cv::Mat& image, pcl::PointCloud<pcl::PointXYZ>::Ptr centers_cloud) {
     centers_cloud->clear();

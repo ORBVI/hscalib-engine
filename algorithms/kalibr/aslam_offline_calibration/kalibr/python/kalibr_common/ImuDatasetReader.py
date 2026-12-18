@@ -1,9 +1,9 @@
-import rosbag
-import os
 import sm
 import numpy as np
-import pylab as pl
 import aslam_cv as acv
+
+from . import DatasetSource as source
+
 
 class BagImuDatasetReaderIterator(object):
     def __init__(self,dataset,indices=None):
@@ -24,57 +24,41 @@ class BagImuDatasetReaderIterator(object):
         return self.dataset.getMessage(idx)
 
 class BagImuDatasetReader(object):
+    """IMU stream of a dataset directory or a ROS1 bag (see ``DatasetSource``)."""
+
     def __init__(self, bagfile, imutopic, bag_from_to=None, perform_synchronization=False):
         self.bagfile = bagfile
         self.topic = imutopic
         self.stream_id = imutopic
         self.perform_synchronization = perform_synchronization
-        self.bag = rosbag.Bag(bagfile)
-        self.uncompress = None
         if imutopic is None:
-            raise RuntimeError("Please pass in a topic name referring to the imu stream in the bag file\n{0}".format(self.bag));
+            raise RuntimeError("Please pass in the name of the imu stream in {0}".format(bagfile))
 
-        # Get the message indices
-        conx = self.bag._get_connections(topics=imutopic)
-        indices = self.bag._get_indexes(conx)
-        
-        try:
-            self.index = next(indices)
-        except:
-            raise RuntimeError("Could not find topic {0} in {1}.".format(imutopic, self.bagfile))
-        
-        self.indices = np.arange(len(self.index))
-        
-        #sort the indices by header.stamp
-        self.indices = self. sortByTime(self.indices)
-        
-        #go through the bag and remove the indices outside the timespan [bag_start_time, bag_end_time]
+        self.timestamp_corrector = sm.DoubleTimestampCorrector()
+        if source.is_bag(bagfile):
+            rows = source.bag_messages(bagfile, imutopic)
+            if perform_synchronization:
+                for header_ns, record_ns, _, _ in sorted(rows, key=lambda row: row[1]):  # record order, as before
+                    self.timestamp_corrector.correctTimestamp(header_ns / 1e9, record_ns / 1e9)
+            self._rows = []
+            for header_ns, record_ns, _, m in rows:
+                self._rows.append((header_ns,
+                                   [m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z],
+                                   [m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z]))
+        else:
+            if perform_synchronization:
+                raise RuntimeError("perform_synchronization needs record timestamps; a dataset directory has none")
+            self._rows = source.directory_imu(bagfile)
+
+        # Rows are sorted by header time, as the original reader sorted the bag index.
+        self.index = list(range(len(self._rows)))
+        self.indices = np.arange(len(self._rows))
+
         if bag_from_to:
             self.indices = self.truncateIndicesFromTime(self.indices, bag_from_to)
-            
-    #sort the ros messegaes by the header time not message time
-    def sortByTime(self, indices):
-        self.timestamp_corrector = sm.DoubleTimestampCorrector()
-        timestamps=list()
-        for idx in self.indices:
-            topic, data, stamp = self.bag._read_message(self.index[idx].position)
-            timestamp = data.header.stamp.secs*1e9 + data.header.stamp.nsecs
-            timestamps.append(timestamp)
-            if self.perform_synchronization:
-                self.timestamp_corrector.correctTimestamp(data.header.stamp.to_sec(), \
-                                                          stamp.to_sec())
-        
-        sorted_tuples = sorted(zip(timestamps, indices))
-        sorted_indices = [tuple_value[1] for tuple_value in sorted_tuples]
-        return sorted_indices
-    
+
     def truncateIndicesFromTime(self, indices, bag_from_to):
-        #get the timestamps
-        timestamps=list()
-        for idx in self.indices:
-            topic, data, stamp = self.bag._read_message(self.index[idx].position)
-            timestamp = data.header.stamp.secs + data.header.stamp.nsecs/1.0e9
-            timestamps.append(timestamp)
+        timestamps = [self._rows[idx][0] / 1.0e9 for idx in self.indices]
 
         bagstart = min(timestamps)
         baglength = max(timestamps)-bagstart
@@ -92,15 +76,14 @@ class BagImuDatasetReader(object):
         valid_indices = []
         for idx, timestamp in enumerate(timestamps):
              if timestamp>=(bagstart+bag_from_to[0]) and timestamp<=(bagstart+bag_from_to[1]):
-                 valid_indices.append(idx)  
+                 valid_indices.append(idx)
         sm.logWarn("BagImuDatasetReader: truncated {0} / {1} messages.".format(len(indices)-len(valid_indices), len(indices)))
-        
+
         return valid_indices
-    
+
     def __iter__(self):
-        # Reset the bag reading
         return self.readDataset()
-    
+
     def readDataset(self):
         return BagImuDatasetReaderIterator(self, self.indices)
 
@@ -111,14 +94,14 @@ class BagImuDatasetReader(object):
 
     def numMessages(self):
         return len(self.indices)
-    
+
     def getMessage(self,idx):
-        topic, data, stamp = self.bag._read_message(self.index[idx].position)
+        ns, gyro, acc = self._rows[idx]
         if self.perform_synchronization:
-            timestamp = acv.Time(self.timestamp_corrector.getLocalTime(data.header.stamp.to_sec()))
+            timestamp = acv.Time(self.timestamp_corrector.getLocalTime(ns / 1.0e9))
         else:
-            timestamp = acv.Time( data.header.stamp.secs, data.header.stamp.nsecs )
-        omega = np.array( [data.angular_velocity.x, data.angular_velocity.y, data.angular_velocity.z])
-        alpha = np.array( [data.linear_acceleration.x, data.linear_acceleration.y, data.linear_acceleration.z] )
-        
+            timestamp = acv.Time(ns // source.NS, ns % source.NS)
+        omega = np.array(gyro, dtype=float)
+        alpha = np.array(acc, dtype=float)
+
         return (timestamp, omega, alpha)

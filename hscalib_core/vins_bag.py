@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: MPL-2.0
-"""ROS1 bag writer for the offline Kalibr container (export mode only)."""
+"""Write the per-direction ROS1 bag for Kalibr without a ROS installation (export mode).
+
+Runs in the Kalibr Python environment (``scripts/kalibr_native.py --mode export``):
+needs OpenCV, NumPy and the pure-Python ``rosbags`` package (Apache-2.0).  The bag
+has the same topics, frame ids, mono8 320x256 images and header/record
+timestamps as the former ROS1 container export, and is read back and checked
+before it replaces ``output/{pair}.bag``.
+"""
 
 import argparse
 import hashlib
@@ -22,7 +29,7 @@ def records(dataset, side):
 
 
 class BagIndex:
-    """ROS may reorder equal-time messages across topics during readback."""
+    """Readback may reorder equal-time messages across topics."""
 
     def __init__(self):
         self.counts = {}
@@ -49,18 +56,33 @@ class BagIndex:
 
 def export(root, pair):
     import cv2
-    import rosbag
-    import rospy
-    from sensor_msgs.msg import Image, Imu
+    import numpy as np
+    from rosbags.rosbag1 import Reader, Writer
+    from rosbags.typesys import Stores, get_typestore
+
+    store = get_typestore(Stores.ROS1_NOETIC)
+    types = store.types
+    Image, Imu = types['sensor_msgs/msg/Image'], types['sensor_msgs/msg/Imu']
+    Header, Time = types['std_msgs/msg/Header'], types['builtin_interfaces/msg/Time']
+    Vector3, Quaternion = types['geometry_msgs/msg/Vector3'], types['geometry_msgs/msg/Quaternion']
 
     out = root / 'output'
     dataset = (out / 'dataset').resolve()
     bag = out / f'{pair}.bag'
     temporary = bag.with_suffix('.bag.partial')
+    temporary.unlink(missing_ok=True)
     expected, actual = BagIndex(), BagIndex()
     streams = [records(dataset, side) for side in ('left', 'right', None)]
-    with rosbag.Bag(str(temporary), 'w') as writer:
-        for ns, item in heapq.merge(*streams, key=lambda row: row[0]):
+    zeros = np.zeros(9)
+    orientation_covariance = zeros.copy()
+    orientation_covariance[0] = -1
+    with Writer(temporary) as writer:
+        connections = {
+            topic: writer.add_connection(topic, (Imu if topic == IMU else Image).__msgtype__, typestore=store)
+            for topic in ('/stereo/left', '/stereo/right', IMU)
+        }
+        for seq, (ns, item) in enumerate(heapq.merge(*streams, key=lambda row: row[0])):
+            stamp = Time(sec=ns // 1_000_000_000, nanosec=ns % 1_000_000_000)
             if 'side' in item:
                 path = (dataset / item['path']).resolve()
                 if dataset not in path.parents:
@@ -68,29 +90,29 @@ def export(root, pair):
                 image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
                 if image is None or image.shape != (256, 320):
                     raise ValueError('invalid rectified image')
-                msg = Image()
-                msg.header.frame_id = f"pair{pair}_{item['side']}"
-                msg.height, msg.width = image.shape
-                msg.encoding, msg.step, msg.data = 'mono8', 320, image.tobytes()
+                msg = Image(header=Header(seq=seq, stamp=stamp, frame_id=f"pair{pair}_{item['side']}"),
+                            height=256, width=320, encoding='mono8', is_bigendian=0, step=320,
+                            data=np.frombuffer(image.tobytes(), np.uint8))
                 topic = '/stereo/' + item['side']
             else:
-                msg = Imu()
-                msg.header.frame_id = 'imu'
-                msg.orientation_covariance[0] = -1
-                for name in ('angular_velocity', 'linear_acceleration'):
-                    vector = getattr(msg, name)
-                    vector.x, vector.y, vector.z = item[name]
+                msg = Imu(header=Header(seq=seq, stamp=stamp, frame_id='imu'),
+                          orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=0.0),
+                          orientation_covariance=orientation_covariance,
+                          angular_velocity=Vector3(*map(float, item['angular_velocity'])),
+                          angular_velocity_covariance=zeros,
+                          linear_acceleration=Vector3(*map(float, item['linear_acceleration'])),
+                          linear_acceleration_covariance=zeros)
                 topic = IMU
-            msg.header.stamp = rospy.Time(*divmod(ns, 1_000_000_000))
-            writer.write(topic, msg, t=msg.header.stamp)
+            writer.write(connections[topic], ns, store.serialize_ros1(msg, msg.__msgtype__))
             expected.add(topic, ns)
 
-    with rosbag.Bag(str(temporary), 'r') as reader:
-        for topic, msg, stamp in reader.read_messages():
-            ns = msg.header.stamp.to_nsec()
-            if ns != stamp.to_nsec():
+    with Reader(temporary) as reader:
+        for connection, record_ns, raw in reader.messages():
+            header = store.deserialize_ros1(raw, connection.msgtype).header.stamp
+            ns = header.sec * 1_000_000_000 + header.nanosec
+            if ns != record_ns:
                 raise ValueError('bag timestamp roundtrip mismatch')
-            actual.add(topic, ns)
+            actual.add(connection.topic, ns)
     expected.verify(actual)
     temporary.replace(bag)
     report = dict(complete=True, counts=expected.counts, readback_counts=actual.counts,
