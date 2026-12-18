@@ -1,4 +1,7 @@
-"""Small C ABI for host-side VINS rectification; no Python OpenCV dependency."""
+"""Small C ABI for host-side VINS rectification and export; no Python OpenCV dependency.
+
+The library is supplied by the consumer and is not built here (docs/device-interface.md, V1).
+"""
 import ctypes as c
 from pathlib import Path
 

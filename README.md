@@ -33,9 +33,15 @@ no ROS package or message dependency and no ROS image. `tools/check_no_ros.py` e
 ROS1 bag *files* (the VINS export format) are written and read by the pure-Python `rosbags` package.
 
 The algorithm directories are source snapshots; see [algorithms/UPSTREAM.md](algorithms/UPSTREAM.md)
-for their origin, the changes made on import and their licenses. The native SDK bridge
-(`libhscalib_sdk_bridge`) is not part of this repository; tool paths come from the consumer's tools
-configuration.
+for their origin, the changes made on import and their licenses. Tool paths come from the consumer's tools configuration.
+
+**Files only.** The engine reads and writes files. It does not open devices, link the ORBVI
+Host SDK or need its headers. Capture, recording decoding, device identity and writing calibration
+to a device belong to whoever owns the device connection; in ORBVI Studio that is the live-view
+adapter. [docs/device-interface.md](docs/device-interface.md) lists each of these operations,
+the files it exchanges with the engine and where it belongs. Until the adapter implements them,
+`hscalib_core/native_sdk.py`, `vins_native.py` and `installation.py` call libraries and a helper
+that the consumer supplies (`hscalib_core/device_interface.py`). None of them is built here.
 
 ## Building the native tools
 

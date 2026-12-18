@@ -1,4 +1,9 @@
-"""Load our narrow C ABI; the bridge calls the SDK C++ libraries directly."""
+"""Load the SDK bridge's narrow C ABI; the bridge calls the SDK C++ libraries directly.
+
+The bridge is supplied by the consumer (tools configuration); the engine does not build or link it.
+Its operations are listed in device_interface.py and docs/device-interface.md and move to the
+device owner (in ORBVI Studio, the live-view adapter).
+"""
 import ctypes as c
 from pathlib import Path
 
