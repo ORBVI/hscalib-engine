@@ -60,6 +60,24 @@ def test_camera_stage_window_and_other_topics_and_models_are_passed(tmp_path):
     assert flag(camera, '--bag-from-to', 2) == ['1.0', '20.5'] and flag(camera, '--bag-freq') == ['4.0']
 
 
+def test_camera_views_keep_bag_order_unless_shuffle_is_asked_for(tmp_path):
+    def camera(**stage):
+        params = copy.deepcopy(LITE)
+        params['camera_stage'] = dict(bag_from_to=None, bag_freq=None, **stage)
+        return dict(vins_solve.commands(['kalibr'], tmp_path / 'x.bag', params))['camera']
+
+    # Left out, shuffle is off and no seed is passed; the parameters record both.
+    assert '--no-shuffle' in camera() and '--python-seed' not in camera()
+    assert vins_solve.parameters(dict(LITE, camera_stage=dict(bag_from_to=None, bag_freq=None)))['camera_stage'] == \
+        dict(bag_from_to=None, bag_freq=None, shuffle=False, seed=None)
+    shuffled = camera(shuffle=True, seed=7)
+    assert '--no-shuffle' not in shuffled and flag(shuffled, '--python-seed') == ['7']
+    assert '--no-shuffle' not in camera(shuffle=True)
+    # The IMU stage has no random order to fix.
+    imucam = dict(vins_solve.commands(['kalibr'], tmp_path / 'x.bag', LITE))['imucam']
+    assert '--no-shuffle' not in imucam and '--python-seed' not in imucam
+
+
 @pytest.mark.parametrize('change, message', [
     (lambda p: p.pop('imu_stage'), '须含且仅含'),
     (lambda p: p['imu_stage'].pop('timeoffset_padding_s'), 'imu_stage'),
@@ -74,6 +92,11 @@ def test_camera_stage_window_and_other_topics_and_models_are_passed(tmp_path):
     (lambda p: p['cameras'].update(topics=['/x', '/x']), 'topics'),
     (lambda p: p['cameras'].update(models=['pinhole-radtan', 'kb4']), 'models'),
     (lambda p: p['board'].update(columns=1), '棋盘'),
+    (lambda p: p['camera_stage'].update(shuffle=1), 'shuffle'),
+    (lambda p: p['camera_stage'].update(seed=-1), 'seed'),
+    (lambda p: p['camera_stage'].update(seed=2**32), 'seed'),
+    (lambda p: p['camera_stage'].update(seed=1.5), 'seed'),
+    (lambda p: p['camera_stage'].update(order='bag'), 'camera_stage'),
 ])
 def test_parameters_are_complete_and_checked(change, message):
     params = copy.deepcopy(LITE)

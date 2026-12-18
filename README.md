@@ -89,7 +89,9 @@ IMU–camera stage on one bag with two cameras and an IMU. It has no built-in se
 product names: the caller passes a complete parameter set for each bag, covering camera topics
 and models, board, IMU topic, noise and rate (a number, or `"measured"` from the bag), and per
 stage the time window (`--bag-from-to`), image frequency (`--bag-freq`), time-offset padding and
-iteration limit. `examples/vins/` has two reference sets and the field list. The solve
+iteration limit. The camera stage adds the views in bag order unless the set asks for Kalibr's
+random order (`shuffle`, with an optional `seed`), so the same bag and set give the same result.
+`examples/vins/` has two reference sets and the field list. The solve
 writes the set it used, the IMU rate it used and the measured IMU rate into `<bag>-solve.json`.
 It runs with the Python of the Kalibr environment (NumPy < 2, OpenCV, PyYAML, matplotlib,
 python-igraph, `rosbags` ≥ 0.9.20; `algorithms/kalibr/rosfree/deps/`):

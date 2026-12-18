@@ -81,10 +81,17 @@ def _prepare_kalibr(prefix: str) -> None:
         kc.extractCornersFromDataset = serial
 
 
-def run_cli(prefix: str, script: str, arguments: list[str]) -> None:
+def run_cli(prefix: str, script: str, arguments: list[str], seed: int | None = None) -> None:
     if script not in CLIS:
         raise SystemExit(f"unsupported Kalibr CLI {script}; expected one of {', '.join(CLIS)}")
     _prepare_kalibr(prefix)
+    if seed is not None:
+        import random
+
+        import numpy
+
+        random.seed(seed)
+        numpy.random.seed(seed)
     scripts = Path(os.environ.get("KALIBR_SCRIPTS") or KALIBR_SCRIPTS)
     sys.argv = [script, *arguments]
     runpy.run_path(str(scripts / script), run_name="__main__")
@@ -97,11 +104,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="site-packages directory of the Kalibr install (or KALIBR_PREFIX)")
     parser.add_argument("--mode", choices=("bag",))
     parser.add_argument("--run", metavar="CLI", help="run one Kalibr CLI with the remaining arguments")
+    parser.add_argument("--python-seed", type=int, metavar="N",
+                        help="with --run: seed Python's and NumPy's random generators before the CLI starts")
     args, rest = parser.parse_known_args(argv)
     if not args.kalibr_prefix or not Path(args.kalibr_prefix).is_dir():
         parser.error("--kalibr-prefix must name the Kalibr install's site-packages directory")
     if args.run:
-        run_cli(args.kalibr_prefix, args.run, rest)
+        run_cli(args.kalibr_prefix, args.run, rest, args.python_seed)
         return 0
     sys.path.insert(0, str(ENGINE))
     info = Path(args.kalibr_prefix) / "kalibr_build_info.json"

@@ -90,3 +90,20 @@ def test_native_runner_requires_the_kalibr_install(tmp_path):
     assert result.returncode == 2 and '--kalibr-prefix' in result.stderr
     result = run(RUNNER, '--kalibr-prefix', tmp_path, '--run', 'kalibr_bagcreater')
     assert result.returncode != 0 and 'unsupported Kalibr CLI' in result.stderr
+
+
+def test_python_seed_is_taken_by_the_runner_and_not_passed_to_kalibr(tmp_path, monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location('kalibr_native_under_test', RUNNER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+    monkeypatch.setattr(module, 'run_cli', lambda *args: calls.append(args))
+    argv = ['--kalibr-prefix', str(tmp_path), '--run', 'kalibr_calibrate_cameras', '--bag', 'x.bag',
+            '--no-shuffle', '--python-seed', '7']
+    assert module.main(argv) == 0
+    assert calls == [(str(tmp_path), 'kalibr_calibrate_cameras', ['--bag', 'x.bag', '--no-shuffle'], 7)]
+    calls.clear()
+    assert module.main(argv[:-2]) == 0
+    assert calls[0][3] is None

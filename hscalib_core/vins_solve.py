@@ -27,9 +27,13 @@ SCHEMA = {
     'cameras': ('topics', 'models'),
     'board': ('columns', 'rows', 'square_mm'),
     'imu': ('topic', 'update_rate_hz', *IMU_NOISE),
-    'camera_stage': ('bag_from_to', 'bag_freq'),
+    'camera_stage': ('bag_from_to', 'bag_freq', 'shuffle', 'seed'),
     'imu_stage': ('bag_from_to', 'bag_freq', 'timeoffset_padding_s', 'max_iterations'),
 }
+# Keys that may be left out, with the value used then. kalibr_calibrate_cameras adds the views in
+# random order unless told not to; with shuffle off, the same bag and parameters give the same result.
+DEFAULTS = {'camera_stage': {'shuffle': False, 'seed': None}}
+SEED_MAX = 2**32 - 1
 
 
 def _require(condition, message):
@@ -54,12 +58,17 @@ def _window(stage, name):
 
 
 def parameters(data):
-    """Check one parameter set and return a copy. Every key is required; null turns a window off."""
+    """Check one parameter set and return a complete copy.
+
+    Every key is required except those in ``DEFAULTS``, which are filled in; null turns a window off.
+    """
     _require(isinstance(data, dict) and set(data) == set(SCHEMA),
              f'VINS 求解参数须含且仅含 {", ".join(SCHEMA)}')
+    data = copy.deepcopy(data)
     for group, keys in SCHEMA.items():
-        _require(isinstance(data[group], dict) and set(data[group]) == set(keys),
-                 f'VINS 求解参数 {group} 须含且仅含 {", ".join(keys)}')
+        _require(isinstance(data[group], dict), f'VINS 求解参数 {group} 须为对象')
+        data[group] = {**DEFAULTS.get(group, {}), **data[group]}
+        _require(set(data[group]) == set(keys), f'VINS 求解参数 {group} 须含且仅含 {", ".join(keys)}')
     cameras = data['cameras']
     topics, models = cameras['topics'], cameras['models']
     _require(isinstance(topics, list) and len(topics) == 2 and len(set(topics)) == 2
@@ -77,12 +86,16 @@ def parameters(data):
     for key in IMU_NOISE:
         _number(imu[key], 'imu.' + key)
     _window(data['camera_stage'], 'camera_stage')
+    _require(type(data['camera_stage']['shuffle']) is bool, 'camera_stage.shuffle 须为 true 或 false')
+    seed = data['camera_stage']['seed']
+    _require(seed is None or (type(seed) is int and 0 <= seed <= SEED_MAX),
+             f'camera_stage.seed 须为 0～{SEED_MAX} 的整数或 null')
     stage = data['imu_stage']
     _window(stage, 'imu_stage')
     _number(stage['timeoffset_padding_s'], 'imu_stage.timeoffset_padding_s', strict=False)
     _require(type(stage['max_iterations']) is int and 0 < stage['max_iterations'] <= 1000,
              'imu_stage.max_iterations 须为 1～1000 的整数')
-    return copy.deepcopy(data)
+    return data
 
 
 def _flags(stage):
@@ -103,11 +116,16 @@ def files(bag):
 
 
 def commands(kalibr, bag, params):
+    params = parameters(params)
     paths = files(bag)
     common = ['--bag', str(bag), '--target', str(paths['target']), '--dont-show-report']
     cameras = params['cameras']
+    camera_stage = params['camera_stage']
+    order = [] if camera_stage['shuffle'] else ['--no-shuffle']
+    # --python-seed is read by kalibr_native.py --run: it seeds Python's and NumPy's generators.
+    seed = [] if camera_stage['seed'] is None else ['--python-seed', str(camera_stage['seed'])]
     yield 'camera', [*kalibr, 'kalibr_calibrate_cameras', *common, '--topics', *cameras['topics'],
-                     '--models', *cameras['models'], *_flags(params['camera_stage'])]
+                     '--models', *cameras['models'], *_flags(camera_stage), *order, *seed]
     stage = params['imu_stage']
     yield 'imucam', [*kalibr, 'kalibr_calibrate_imu_camera', *common, '--cams', str(paths['camchain']),
                      '--imu', str(paths['imu']), '--max-iter', str(stage['max_iterations']),
