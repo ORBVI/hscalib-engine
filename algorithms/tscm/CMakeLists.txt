@@ -28,7 +28,8 @@ if(TSCM_BUILD_GUI)
   message(WARNING "TSCM_BUILD_GUI is ignored: the calibration tool is command line only")
 endif()
 
-find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs calib3d)
+# OpenCV >= 4.5 (Ubuntu 22.04 ships 4.5.4); results are reported with the OpenCV version used.
+find_package(OpenCV 4.5 REQUIRED COMPONENTS core imgproc imgcodecs calib3d)
 find_package(Ceres REQUIRED)
 find_package(Threads REQUIRED)
 if(TARGET Ceres::ceres)

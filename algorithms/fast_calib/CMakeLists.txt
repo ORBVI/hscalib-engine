@@ -8,11 +8,11 @@ endif()
 option(FAST_CALIB_BUILD_FRONTEND "Build the annulus frontend (needs PCL)" ON)
 option(FAST_CALIB_BUILD_VISUALIZE "Build fast_visualize projection evidence tool" ON)
 find_package(Eigen3 REQUIRED)
-find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs calib3d aruco)
-# Verified ArUco detection: OpenCV 4.2-4.13.  4.14 missed markers near the lower image edge on
+find_package(OpenCV 4.5 REQUIRED COMPONENTS core imgproc imgcodecs calib3d aruco)
+# Verified ArUco detection: OpenCV 4.5-4.13 (4.2 also detects; below the minimum).  4.14 missed markers near the lower image edge on
 # field images that 4.2 and 4.13 decode (see README, "OpenCV version").
 if(OpenCV_VERSION VERSION_GREATER_EQUAL 4.14)
-  message(WARNING "OpenCV ${OpenCV_VERSION} is newer than the verified range 4.2-4.13: "
+  message(WARNING "OpenCV ${OpenCV_VERSION} is newer than the verified range 4.5-4.13: "
                   "ArUco marker detection is known to regress on field images; prefer OpenCV <= 4.13")
 endif()
 find_package(Ceres REQUIRED)

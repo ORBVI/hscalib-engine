@@ -13,6 +13,25 @@ from .store import Store, now, read_json, sha256, write_json
 
 
 
+def opencv_versions(directory):
+    """OpenCV versions the algorithms report in their output JSON (key ``opencv_version``)."""
+    import json
+    found = {}
+    output = directory / "output"
+    if not output.is_dir():
+        return found
+    for path in sorted(output.rglob("*.json")):
+        try:
+            if path.is_symlink() or path.stat().st_size > 4 << 20:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("opencv_version"), str):
+            found[path.relative_to(directory).as_posix()] = data["opencv_version"]
+    return found
+
+
 def linked_libraries(tool):
     """Resolved system libraries each frozen native binary links against (versions are in the file names)."""
     import platform
@@ -128,7 +147,8 @@ def run_job(store, job, stop=lambda: False, lock_fd=None):
         progress.update(phase=status, error=str(error))
     finally:
         if process is not None:
-            execution = {"command": command, "started": started, "finished": now(), "exit_code": process.returncode, "tool": tool}
+            execution = {"command": command, "started": started, "finished": now(), "exit_code": process.returncode, "tool": tool,
+                         "opencv_versions": opencv_versions(directory)}
             write_json(directory / "execution.json", execution)
 
 

@@ -21,9 +21,9 @@ FAST-Calib2 extends [FAST-Calib](https://github.com/hku-mars/FAST-Calib) to LiDA
 
 ## 1. Prerequisites
 
-需要 C++17、CMake ≥3.16、OpenCV 4（含 ArUco）、Eigen3、Ceres 和 PCL 1.10+；测试需要 GTest。构建和运行都不依赖 ROS。
+需要 C++17、CMake ≥3.16、OpenCV ≥ 4.5（含 ArUco）、Eigen3、Ceres 和 PCL 1.10+；测试需要 GTest。构建和运行都不依赖 ROS。
 
-**OpenCV version.** ArUco detection has been verified with OpenCV 4.2 (Ubuntu 20.04), 4.5.4 (Ubuntu 22.04, all 15 historical field stops) and 4.13. With OpenCV 4.14 (Homebrew `opencv@4`, December 2026), one field image lost the two markers closest to the lower image edge (2 of 4 found), while 4.2 and 4.13 found all 4. CMake warns when it finds 4.14 or newer. Packaged builds must ship a pinned OpenCV from the verified range. Field images cannot go into this public repository, so there is no regression fixture for this.
+**OpenCV version.** ArUco detection has been verified with OpenCV 4.2 (Ubuntu 20.04), 4.5.4 (Ubuntu 22.04, all 15 historical field stops) and 4.13. With OpenCV 4.14 (Homebrew `opencv@4`, December 2026), one field image lost the two markers closest to the lower image edge (2 of 4 found), while 4.2 and 4.13 found all 4. CMake requires 4.5 or newer and warns when it finds 4.14 or newer. `report.json` records the version used (`opencv_version`). Packaged builds must ship a pinned OpenCV from the verified range. Field images cannot go into this public repository, so there is no regression fixture for this.
 
 **Determinism.** Voxel down-sampling emits voxels in key order rather than hash-map order. RANSAC (PCL, fixed seed) samples by point index, and libc++, libstdc++ and MSVC iterate hash maps differently, so before this change the same input gave different board planes and centres on different platforms (up to about 10 mm per stop). This is a determinism fix, not an algorithm change: results differ from earlier builds within the same noise, and repeated runs on one platform are identical. On the 15 historical field stops, the LiDAR board centres from macOS (libc++) and Ubuntu 22.04 (libstdc++) agree to 0.1 µm. Camera corners still depend on the OpenCV version: 4.5.4 and 4.14 differ by up to 4.6 px. That is why packaged builds pin OpenCV.
 

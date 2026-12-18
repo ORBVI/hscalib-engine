@@ -14,7 +14,7 @@ License: MPL-2.0 (the repository's `LICENSE`); third-party dependencies are list
 
 ## Build
 
-Requirements: CMake ≥ 3.16, a C++17 compiler, OpenCV 4 (`core imgproc imgcodecs calib3d`),
+Requirements: CMake ≥ 3.16, a C++17 compiler, OpenCV ≥ 4.5 (`core imgproc imgcodecs calib3d`; `tscm_report.json` records the version used),
 Ceres Solver ≥ 2.0 (with Eigen 3.3+). No ROS, no Docker, no GUI toolkit.
 
 ```bash

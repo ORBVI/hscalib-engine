@@ -124,8 +124,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from hscalib_core.vins_solve import solve
 
+        info = Path(args.kalibr_prefix) / "kalibr_build_info.json"
+        opencv = json.loads(info.read_text(encoding="utf-8")).get("opencv_version") if info.is_file() else None
         solve(source, [sys.executable, str(Path(__file__).resolve()), "--kalibr-prefix",
-                       str(Path(args.kalibr_prefix).resolve()), "--run"])
+                       str(Path(args.kalibr_prefix).resolve()), "--run"], opencv_version=opencv)
     return 0
 
 

@@ -34,7 +34,7 @@ def commands(kalibr, bag, imu, iterations):
     ]
 
 
-def solve(source, kalibr):
+def solve(source, kalibr, opencv_version=None):
     import yaml
 
     params = json.loads(source.read_text())['parameters']
@@ -68,7 +68,8 @@ def solve(source, kalibr):
             results.append(yaml.safe_load((out / f'{pair}-camchain-imucam.yaml').read_text()))
         finally:
             bag.unlink()
-    save(out / 'kalibr-results.json', dict(pairs=results, imu=noise))
+    save(out / 'kalibr-results.json', dict(pairs=results, imu=noise,
+                                           **({'opencv_version': opencv_version} if opencv_version else {})))
 
 
 if __name__ == '__main__':

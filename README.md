@@ -50,10 +50,29 @@ cmake -S . -B build -G Ninja -DHSCALIB_WITH_KALIBR=ON   # TSCM and FAST are on b
 cmake --build build                          # builds, runs each tool's tests, installs to build/stage
 ```
 
-Dependencies: CMake ≥ 3.16, C++17, OpenCV 4 (with ArUco), Eigen3, Ceres; FAST also needs PCL and
+Dependencies: CMake ≥ 3.16, C++17, OpenCV ≥ 4.5 (with ArUco), Eigen3, Ceres; FAST also needs PCL and
 GTest; Kalibr needs Python 3 with NumPy, Boost (incl. Boost.Python), SuiteSparse, TBB and BLAS/LAPACK,
 declared in `algorithms/kalibr/rosfree/deps/` (Ubuntu 22.04 apt list, pip requirements, conda-forge
 environment for macOS; see `algorithms/kalibr/rosfree/README.md` and `algorithms/kalibr/build_macos.sh`).
+
+### OpenCV version
+
+Source builds use the platform's own OpenCV: Ubuntu 22.04 ships 4.5.4, Ubuntu 24.04 4.6,
+macOS Homebrew `opencv@4`, Windows vcpkg. CMake requires 4.5 or newer and warns, without failing,
+when it finds 4.14 or newer.
+
+| Version | Status |
+| --- | --- |
+| 4.13 | Verified; the version packaged applications ship. FAST: 15 of 15 historical field stops, joint solve passes. TSCM: a 399-image-set station A job gives the same detections as 4.14 |
+| 4.5.4 (Ubuntu 22.04) | Verified: FAST 15 of 15 stops, CTest for every tool |
+| 4.14 | Known issue: ArUco misses two markers near the lower image edge on one FAST stop (14 of 15); TSCM is unaffected |
+| 4.2 (Ubuntu 20.04) | Former container builds; below the supported minimum |
+
+Corner positions differ by up to a few pixels between OpenCV versions, which moves results within
+their stated uncertainty: the FAST joint solve with 4.13 differs from the historical 4.2 result by
+0.11° / 2.0 mm, against a reported sigma of about 0.09° / 1–2 mm. Every report records the version it was produced with (`opencv_version` in FAST
+`report.json`, TSCM `tscm_report.json` and Kalibr `kalibr-results.json`), and the worker
+collects them in the job's `execution.json` (`opencv_versions`).
 
 ## VINS runtime
 

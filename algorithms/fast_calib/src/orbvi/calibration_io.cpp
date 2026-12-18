@@ -1,4 +1,5 @@
 #include "orbvi/calibration_io.h"
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <algorithm>
 #include <chrono>
@@ -252,6 +253,7 @@ void writeCalibrationReport(const std::string& dir,const CalibrationInput& input
   if(!out.isOpened()) throw std::runtime_error("cannot write report.json");
   out << "schema_version" << 1 << "passed" << (code==ExitCode::Success?1:0) << "exit_code" << static_cast<int>(code)
       << "stage" << (export_extrinsics?"joint_calibration":"scene_extraction")
+      << "opencv_version" << cv::getVersionString()
       << "failure_reason" << reason << "camera_config_path" << input.camera_config_path
       << "units" << "metres, pixels, degrees; covariance rotation in radians" << "solver_summary" << r.solver_summary;
   writeBoard(out,input.board);

@@ -4,6 +4,7 @@
 #include "camera_calibration.hpp"
 #include "DetectCorner/checkerboard_detector.hpp"
 
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
@@ -295,7 +296,8 @@ std::string CalibrationReport(const CalibrationResult& r) {
     ValidateResult(r);
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out << "{\n  \"schema_version\": \"tscm-report-v1\",\n  \"image_sets\": " << r.image_sets
+    out << "{\n  \"schema_version\": \"tscm-report-v1\",\n  \"opencv_version\": \"" << cv::getVersionString()
+        << "\",\n  \"image_sets\": " << r.image_sets
         << ",\n  \"target\": {\"columns\": " << r.target_columns << ", \"rows\": " << r.target_rows
         << ", \"square_size_mm\": " << r.square_size_mm << "},\n  \"detections\": {";
     for (int i = 0; i < 4; ++i)

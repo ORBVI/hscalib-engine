@@ -27,7 +27,7 @@ find_package(Boost REQUIRED COMPONENTS
   ${KALIBR_BOOST_PYTHON_COMPONENT}
 )
 find_package(Eigen3 REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d highgui)
+find_package(OpenCV 4.5 REQUIRED COMPONENTS core imgproc calib3d highgui)
 find_package(Threads REQUIRED)
 find_package(TBB REQUIRED)
 find_package(BLAS REQUIRED)
@@ -297,6 +297,11 @@ kalibr_python_extension(incremental_calibration_python incremental_calibration l
 kalibr_python_extension(kalibr_errorterms_python kalibr_errorterms libkalibr_errorterms_python
   "${KALIBR_SOURCE_ROOT}/aslam_offline_calibration/kalibr/src/module.cpp"
 )
+
+file(WRITE "${KALIBR_PYTHON_STAGE}/kalibr_build_info.json"
+  "{\"opencv_version\": \"${OpenCV_VERSION}\"}\n")
+install(FILES "${KALIBR_PYTHON_STAGE}/kalibr_build_info.json"
+  DESTINATION "lib/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages")
 
 install(TARGETS kalibr_native_core
   LIBRARY DESTINATION lib
