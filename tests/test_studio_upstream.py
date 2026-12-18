@@ -1,5 +1,6 @@
 """Behaviour upstreamed from the ORBVI Studio copy of the engine (2026-12)."""
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +72,9 @@ def test_capture_defaults_stay_strict_and_overrides_are_bounded(tmp_path):
         capture_a(tmp_path / "bad", sample_rate_hz=31)
     with pytest.raises(ValueError, match="布尔值"):
         capture_a(tmp_path / "bad2", allow_stream_gaps="yes")
+    # Whole recordings attach to the SDK capture session, which takes no loss policy.
+    whole = capture_a(tmp_path / "whole", storage_mode="full_recording", allow_stream_gaps=True)
+    assert whole["policy"] == "SessionAttach"
 
 
 def test_public_hygiene_scan_passes_and_catches_leaks(tmp_path):
@@ -80,3 +84,11 @@ def test_public_hygiene_scan_passes_and_catches_leaks(tmp_path):
     leak.write_text("url = 'https://user" + ":pw@example.org/x'\nhost " + ".".join(["10", "1", "2", "3"]) + "\n")
     result = subprocess.run([sys.executable, str(ROOT / "tools/check_public.py"), str(leak)], capture_output=True, text=True)
     assert result.returncode == 1 and "URL with credentials" in result.stderr and "private IPv4" in result.stderr
+    # Internal names are matched by hash; prove it with a made-up name passed the way CI passes secrets.
+    import hashlib
+    leak.write_text("contact: someone@examplecorpname.com\n")
+    clean = subprocess.run([sys.executable, str(ROOT / "tools/check_public.py"), str(leak)], capture_output=True, text=True)
+    assert clean.returncode == 0
+    environment = {**os.environ, "HSCALIB_PRIVATE_TERMS_SHA256": hashlib.sha256(b"examplecorpname").hexdigest()}
+    result = subprocess.run([sys.executable, str(ROOT / "tools/check_public.py"), str(leak)], capture_output=True, text=True, env=environment)
+    assert result.returncode == 1 and "internal name: examplecorpname" in result.stderr

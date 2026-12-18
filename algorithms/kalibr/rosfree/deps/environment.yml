@@ -1,0 +1,35 @@
+# Self-contained conda-forge prefix for the ROS-free Kalibr build and runtime (macOS arm64 / x86_64,
+# also usable on Linux).  From algorithms/kalibr:
+#   conda env create -p ./.env -f rosfree/deps/environment.yml
+#   ./build_macos.sh
+# Update an existing prefix with `conda env update -p ./.env -f rosfree/deps/environment.yml --prune`.
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  # build toolchain
+  - cmake>=3.16
+  - ninja
+  - pkg-config
+  - cxx-compiler
+  # C++ libraries
+  - libboost-devel=1.84
+  - libboost-python-devel=1.84
+  - eigen=3.4
+  - suitesparse=5.10      # 7.x splits CHOLMOD into separate packages the FindSuiteSparse module does not know
+  - libopencv
+  - tbb-devel
+  - libblas
+  - liblapack
+  # Python runtime of the CLIs
+  - numpy>=1.24,<2
+  - scipy
+  - matplotlib>=3.6
+  - pyyaml
+  - py-opencv
+  - python-igraph
+  - pillow
+  - pycairo
+  - pip
+  - pip:
+      - -r requirements.txt

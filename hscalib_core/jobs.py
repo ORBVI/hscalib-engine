@@ -41,6 +41,60 @@ def source_file(value, base=None):
     return path
 
 
+def module_closure(*names):
+    """Every hscalib_core module file the named modules import, transitively (lazy imports included)."""
+    import ast
+    package = Path(__file__).parent
+    pending, seen = list(names), set()
+    while pending:
+        name = pending.pop()
+        path = package / f"{name}.py"
+        if name in seen or not path.is_file():
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                pending += [node.module.split(".")[0]] if node.module else [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith("hscalib_core"):
+                parts = node.module.split(".")
+                pending += [parts[1]] if len(parts) > 1 else [a.name for a in node.names]
+            elif isinstance(node, ast.Import):
+                pending += [a.name.split(".")[1] for a in node.names if a.name.startswith("hscalib_core.")]
+    return sorted(package / f"{name}.py" for name in seen)
+
+
+# Shared libraries fast_native.py lets a tool load from next to it or from <prefix>/lib.
+LIBRARY_SUFFIXES = (".so", ".dylib", ".dll")
+
+
+def bundled_libraries(executable):
+    found = []
+    for directory in (executable.parent, executable.parent.parent / "lib"):
+        if directory.is_dir():
+            found += [p.resolve() for p in sorted(directory.iterdir())
+                      if p.is_file() and (p.suffix in LIBRARY_SUFFIXES or ".so." in p.name)]
+    return found
+
+
+def tree_sha256(directory):
+    """One digest over every file below a directory (paths and contents), bytecode caches excluded."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in Path(directory).rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"):
+        digest.update(str(path.relative_to(directory)).encode() + b"\0" + sha256(path).encode() + b"\n")
+    return digest.hexdigest()
+
+
+# Directory arguments whose whole contents a job freezes (Kalibr's installed modules).
+FROZEN_TREE_FLAGS = ("--kalibr-prefix",)
+
+
+def extractor_identity(extractor):
+    """What must match across station B stops: the adapter and every frozen FAST file."""
+    command = extractor.get("command", [])
+    adapter = Path(command[1]).name if len(command) > 1 else ""
+    return adapter, extractor.get("executable_sha256"), sorted(extractor.get("command_file_sha256", {}).values())
+
+
 def positive(value, name, integer=False, allow_zero=False):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or (isinstance(value, float) and not math.isfinite(value)):
         raise ValueError(f"{name} 必须是有限数")
@@ -66,12 +120,10 @@ def tool_snapshot(config, kind):
     if kind == "extract_b":
         sdk = tool_snapshot(config, "capture_b")
         extractor = tool_snapshot({"tools": {"b_frontend": config.get("tools", {}).get("extract_b")}}, "b_frontend")
-        module = Path(__file__).parent / "station_b.py"
         sdk["command"] = [sys.executable, "-m", "hscalib_core.station_b"]
         sdk["command_file_sha256"].update(extractor["command_file_sha256"])
-        sdk["command_file_sha256"][str(module)] = sha256(module)
-        position_module = Path(__file__).parent / "b_positions.py"
-        sdk["command_file_sha256"][str(position_module)] = sha256(position_module)
+        for module in module_closure("station_b", "b_positions"):
+            sdk["command_file_sha256"][str(module)] = sha256(module)
         sdk["extractor"] = extractor
         sdk["revision"] += " / FAST " + extractor["revision"]
         return sdk
@@ -80,7 +132,10 @@ def tool_snapshot(config, kind):
         if not sdk.get("library"):
             raise ValueError("尚未配置 SDK 动态库桥接层 sdk.library")
         library = source_file(sdk["library"])
-        files = [library, *[source_file(p) for p in sdk.get("runtime_libraries", [])], Path(__file__).parent / "native_task.py"]
+        # native_task also loads scripts/inspect_mcap_crc.py by path to diagnose capture CRC failures.
+        diagnosis = Path(__file__).resolve().parent.parent / "scripts/inspect_mcap_crc.py"
+        files = [library, *[source_file(p) for p in sdk.get("runtime_libraries", [])], *module_closure("native_task"),
+                 *([diagnosis] if diagnosis.is_file() else [])]
         return {"backend": "sdk_library", "library": str(library), "library_sha256": sha256(library),
                 "command": [sys.executable, "-m", "hscalib_core.native_task"], "executable_sha256": sha256(sys.executable),
                 "command_file_sha256": {str(p): sha256(p) for p in files},
@@ -96,8 +151,33 @@ def tool_snapshot(config, kind):
         raise ValueError(f"找不到可执行文件：{command[0]}")
     command = [str(Path(executable).resolve()), *command[1:]]
     revision = tool.get("revision", "未提供源码版本")
-    files = {v: sha256(v) for v in command if Path(v).is_absolute() and Path(v).is_file()}
-    return {"command": command, "executable_sha256": sha256(command[0]), "command_file_sha256": files, "revision": revision}
+    files, trees = {}, {}
+    for index, value in enumerate(command[1:], 1):
+        if command[index - 1] in FROZEN_TREE_FLAGS:
+            directory = Path(value).resolve()
+            if not directory.is_dir():
+                raise ValueError(f"{kind} 的 {command[index - 1]} 不是目录：{value}")
+            trees[str(directory)] = tree_sha256(directory)
+            continue
+        if not Path(value).is_absolute():
+            continue
+        path = Path(value)
+        if not path.exists():
+            raise ValueError(f"{kind} 命令引用的文件不存在：{value}（请重新生成工具配置）")
+        if path.is_file():
+            files[str(path)] = sha256(path)
+            if path.name == "fast_native.py":
+                continue
+            for library in bundled_libraries(path):
+                files[str(library)] = sha256(library)
+    if Path(command[1] if len(command) > 1 else "").name == "kalibr_native.py":
+        scripts = Path(__file__).resolve().parent.parent / "algorithms/kalibr/aslam_offline_calibration/kalibr/python"
+        if scripts.is_dir():
+            trees[str(scripts)] = tree_sha256(scripts)
+    snapshot = {"command": command, "executable_sha256": sha256(command[0]), "command_file_sha256": files, "revision": revision}
+    if trees:
+        snapshot["tree_sha256"] = trees
+    return snapshot
 
 
 def board_config(data):
@@ -198,7 +278,7 @@ def selected_b_scenes(store, data, inputs):
     ids = data["scene_job_ids"]
     if not isinstance(ids, list) or not 3 <= len(ids) <= 200 or len(set(ids)) != len(ids):
         raise ValueError("B 联合求解请选择 3–200 个不同停位")
-    combined, recordings, dependencies = None, set(), []
+    combined, recordings, dependencies, extractors = None, set(), [], []
     for ident in ids:
         job = store.get(ident)
         result = job["result"] or {}
@@ -229,6 +309,12 @@ def selected_b_scenes(store, data, inputs):
                 observation[image_key + "_sha256"] = image_artifact["sha256"]
         if job["request"]["a_dependency"]["job_id"] != data.get("a_job_id"):
             raise ValueError("B 停位必须使用本次选定的同一冻结 A")
+        identity = extractor_identity(job["request"]["tool"].get("extractor", {}))
+        if identity[0] != "fast_native.py":
+            raise ValueError("B 停位不是用本机 FAST（fast_native.py）提取的，请用当前工具重新提取")
+        if extractors and identity != extractors[0]:
+            raise ValueError("B 停位使用了不同的 FAST 提取工具，请用同一套工具重新提取")
+        extractors.append(identity)
         if combined is None:
             combined = {**manifest, "scenes": []}
         for key in ("board", "solver", "thresholds", "max_incidence_deg"):
@@ -290,7 +376,11 @@ def create_job(store, config, data, defer_preparation=False, *, ident=None):
             if not isinstance(allow_gaps, bool):
                 raise ValueError("allow_stream_gaps 必须是布尔值")
             request["parameters"] = {"host": host, "port": port, "duration_sec": duration, "start_in_preview": data.get("start_in_preview", False),
-                                     "stream": "raw", "policy": "BestEffort" if allow_gaps else "FailOnLoss",
+                                     "stream": "raw",
+                                     # What the bridge really records with: whole recordings attach to the
+                                     # capture session (the SDK takes no loss policy there); sampled
+                                     # station A captures pass this policy to McapRecorder::Open.
+                                     "policy": "SessionAttach",
                                      "allow_stream_gaps": allow_gaps, "with_lidar": kind == "capture_b"}
             if kind == "capture_b" and ("camera_index" in data or "angle_index" in data):
                 from .b_positions import target
@@ -316,6 +406,7 @@ def create_job(store, config, data, defer_preparation=False, *, ident=None):
                     if max_groups > MAX_SAMPLE_GROUPS or max_bytes > MAX_SAMPLE_BYTES or rate_hz > MAX_SAMPLE_RATE_HZ:
                         raise ValueError("采样上限或采样频率超出范围")
                     request['parameters'].update(
+                        policy="BestEffort" if allow_gaps else "FailOnLoss",
                         sample_max_groups=max_groups,
                         sample_max_bytes=max_bytes,
                         sample_rate_hz=rate_hz,

@@ -1,0 +1,32 @@
+# Native build and runtime dependencies of the ROS-free Kalibr on Ubuntu 22.04 (jammy).
+# Install (lines starting with # are comments):
+#   sudo apt-get update
+#   sed 's/#.*//' rosfree/deps/apt-ubuntu-22.04.txt | xargs sudo apt-get install -y --no-install-recommends
+#   python3 -m pip install --user -r rosfree/deps/requirements.txt
+# Toolchain
+build-essential
+cmake
+ninja-build
+pkg-config
+# C++ libraries
+libboost-filesystem-dev
+libboost-python-dev
+libboost-regex-dev
+libboost-serialization-dev
+libboost-system-dev
+libboost-thread-dev
+libeigen3-dev
+libopencv-dev
+libsuitesparse-dev
+libtbb-dev
+libblas-dev
+liblapack-dev
+# Python 3.10 runtime of the CLIs (python3-dev provides the headers for the extensions)
+python3-dev
+python3-pip
+python3-numpy
+python3-scipy
+python3-matplotlib
+python3-yaml
+python3-opencv
+python3-igraph

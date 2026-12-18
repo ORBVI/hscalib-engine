@@ -1,7 +1,6 @@
 """Export real A/B results in the board's full_4vl contract; install only via SDK."""
 import argparse
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -15,6 +14,7 @@ from uuid import uuid4
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .jobs import fixed_a
+from .portable import inherit_options
 from .store import Store, now, read_json, sha256, write_json
 
 ROLES = ('front', 'right', 'rear', 'left')
@@ -260,7 +260,7 @@ def install(store, settings, directory):
         with (directory/'install.log').open('xb') as log:
             process=subprocess.run([str(settings['helper']),'install',receipt['host'],str(receipt['port']),str(directory/'package.json'),
                 str(directory/'install'),receipt['sn'],receipt['expected_camera_hash'],receipt['expected_active_sn']],
-                stdout=log,stderr=subprocess.STDOUT,pass_fds=(lock.fileno(),),timeout=220)
+                stdout=log,stderr=subprocess.STDOUT,timeout=220,**inherit_options(lock.fileno()))
         require(process.returncode==0,'SDK 安装未确认成功；保留 install/progress.jsonl 的操作 ID 查询，禁止自动重传')
         verified=read_json(directory/'install/verified.json');require(verified.get('readback_verified') is True,'缺少 SDK 读回成功证据')
         write_json(directory/'installation-result.json',{**verified,'completed':now(),'package_sha256':receipt['package_sha256']})

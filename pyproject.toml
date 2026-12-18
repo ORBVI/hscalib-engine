@@ -16,3 +16,5 @@ packages = ["hscalib_core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Lets `pytest engine/tests` run from a consumer repository without installing the package.
+pythonpath = ["."]

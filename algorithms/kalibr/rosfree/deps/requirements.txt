@@ -1,0 +1,6 @@
+# Python packages of the ROS-free Kalibr runtime that the system / conda channels do not
+# provide in a usable version.  rosbags (Apache-2.0, pure Python) reads and writes ROS1
+# bag files without ROS; 0.9.20 is the first release with the typestore API
+# (rosbags.typesys.get_typestore / Stores) used by kalibr_common.DatasetSource and
+# hscalib_core.vins_bag (checked with 0.9.20, 0.10.0 and 0.11.x).
+rosbags>=0.9.20

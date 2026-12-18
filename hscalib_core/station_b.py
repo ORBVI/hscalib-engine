@@ -33,7 +33,7 @@ def run(request, directory):
         "--camera-config", str(directory / "inputs/camera_config.yaml"),
         "--config", str(config), "--serial", request["id"]]
     write_json(directory / "extraction-execution.json", {"command": command})
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, cwd=directory)
     manifest = read_json(directory / "output/scene.json", opencv=True)
     if manifest.get("camera_config_path") != str(directory / "inputs/camera_config.yaml"):
         raise ValueError("B 提取器未使用本次固定 A")

@@ -190,10 +190,8 @@ def create_job(store, config, data, defer=False, *, ident=None):
             request['parameters'] = dict(board=board, timing=timing, virtual_camera=camera,
                 max_iterations=30, threads_per_job=1, bag_frequency=0)
             if lite:
-                runner_path = Path(__file__).resolve().parent.parent/'containers/kalibr/runner.py'
-                files = tool['command_file_sha256']
-                files[str(runner_path)] = sha256(runner_path)
-                request['parameters']['solve_profile'] = LITE_SOLVE_PROFILE
+                # The front-right (4V Lite) solve has no Kalibr runner yet.
+                require(False, '4V Lite 前—右 VINS 求解尚无原生求解器')
             from .jobs import source_file
             default_imu = str(Path(__file__).parent.parent/'config/vins/icm42688.yaml')
             imu = source_file(config.get('vins', {}).get('imu_yaml') or default_imu)

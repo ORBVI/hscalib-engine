@@ -1,5 +1,4 @@
 import hashlib
-import fcntl
 import json
 import math
 import re
@@ -8,6 +7,8 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
+
+from .portable import try_lock
 
 
 def now():
@@ -117,10 +118,8 @@ class Store:
     @contextmanager
     def device_control(self):
         with (self.root / "device-control.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ValueError("设备正在安装标定或操作身份，请等待完成") from None
+            if not try_lock(lock):
+                raise ValueError("设备正在安装标定或操作身份，请等待完成")
             yield lock
 
     def enqueue(self, ident, request):
