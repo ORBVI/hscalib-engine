@@ -1,0 +1,55 @@
+# 工位 A 的原始 OpenCV YAML；内参和相机间外参固定，不在这里手抄。
+camera_config_path: "/var/lib/board-calib/camera_config.yaml"
+camera_name: "auto"  # 从 camN_sceneM.jpg 的文件名推断；也可显式设为 cam0..cam3。
+camera_width: 1280
+camera_height: 1080
+max_incidence_deg: 100.0
+max_board_reproj_rms_px: 1.0
+board_cauchy_scale_px: 1.0
+min_detected_markers: 3
+cameras:
+  cam0:
+    topic: "/rk_cam/3/mjpeg"
+  cam1:
+    topic: "/rk_cam/2/mjpeg"
+  cam2:
+    topic: "/rk_cam/4/mjpeg"
+  cam3:
+    topic: "/rk_cam/5/mjpeg"
+# cameras.camN 可覆盖 camera_width/camera_height/max_incidence_deg/
+# max_board_reproj_rms_px；离线入口仍从 image_path 读取原始鱼眼图。
+
+# 板坐标 +y 向上，码槽依次：左上、右上、右下、左下；不依赖实际安装朝向。
+marker_ids: [1, 2, 4, 3]
+marker_size: 0.20
+delta_width_qr_center: 0.55  # 左右码中心距的一半，待实测。
+delta_height_qr_center: 0.35 # 上下码中心距的一半，待实测。
+delta_width_circles: 0.5
+delta_height_circles: 0.4
+circle_radius: 0.12
+annulus_half_width: 0.025
+board_width: 1.4
+board_height: 1.0
+board_roi_margin: 0.08
+board_roi_depth: 0.12
+auto_roi_voxel_leaf: 0.01
+annulus_voxel_leaf: 0.005
+auto_roi_geometry_max_error: 0.10
+use_auto_lidar_roi: true
+
+# 新反光圆环板数据；现有圆孔板 bag 不能用于该雷达前端。
+lidar_topic: "/livox/lidar"
+bag_path: ""
+image_path: ""
+x_min: 1.5
+x_max: 3.0
+y_min: -1.5
+y_max: 2.0
+z_min: -0.5
+z_max: 2.0
+
+max_single_center_rmse_m: 0.02
+max_plane_points_per_scene: 300
+output_path: "$(find fast_calib)/output"
+serial_number: ""
+publish_debug: false

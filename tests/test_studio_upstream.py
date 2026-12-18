@@ -80,3 +80,6 @@ def test_public_hygiene_scan_passes_and_catches_leaks(tmp_path):
     leak.write_text("url = 'https://user" + ":pw@example.org/x'\nhost " + ".".join(["10", "1", "2", "3"]) + "\n")
     result = subprocess.run([sys.executable, str(ROOT / "tools/check_public.py"), str(leak)], capture_output=True, text=True)
     assert result.returncode == 1 and "URL with credentials" in result.stderr and "private IPv4" in result.stderr
+    leak.write_text("contact: someone@" + "huan" + "shizhineng.com\n")
+    result = subprocess.run([sys.executable, str(ROOT / "tools/check_public.py"), str(leak)], capture_output=True, text=True)
+    assert result.returncode == 1 and "internal" in result.stderr

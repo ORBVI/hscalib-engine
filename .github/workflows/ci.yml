@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  python:
     strategy:
       fail-fast: false
       matrix:
@@ -17,12 +17,46 @@ jobs:
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install pytest
       - name: Public hygiene scan
         run: python tools/check_public.py
-      - name: Tests
+      - name: Engine tests
         run: python -m pytest -q
+      - name: Kalibr ROS-free contract tests
+        working-directory: algorithms/kalibr
+        run: python -W error::ResourceWarning -m unittest discover -s rosfree/tests
+
+  native:
+    name: TSCM and FAST-Calib2 (build + CTest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
+            libopencv-dev libopencv-contrib-dev libceres-dev libeigen3-dev libpcl-dev libgtest-dev
+      - name: Superbuild with tests
+        run: |
+          cmake -S . -B build -G Ninja -DHSCALIB_WITH_TSCM=ON -DHSCALIB_WITH_FAST=ON -DHSCALIB_BUILD_TESTING=ON
+          cmake --build build
+      - name: Installed tools
+        run: ls -l build/stage/bin
+
+  kalibr-native:
+    name: Kalibr ROS-free native build (Ubuntu 20.04 image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image
+        working-directory: algorithms/kalibr
+        run: docker build -f rosfree/docker/native-build.Dockerfile -t kalibr-rosfree-native-build .
+      - name: Build, import smoke and install
+        working-directory: algorithms/kalibr
+        run: |
+          docker run --rm -v "$PWD:/source:ro" kalibr-rosfree-native-build \
+            /source/rosfree/scripts/build_native.sh /tmp/build /tmp/build/install

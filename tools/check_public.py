@@ -21,10 +21,13 @@ PATTERNS = {
     "internal host": re.compile(r"(?i)huanshi|harbor\.|omnisense|\.corp\b|\.lan\b|\.intranet\b"),
     "private IPv4": re.compile(r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b"),
     "developer home": re.compile(r"/Users/[A-Za-z0-9_.-]+|/home/(?!orbvi\b)[A-Za-z0-9_.-]+|[A-Z]:\\\\Users\\\\"),
+    "internal email": re.compile(r"(?i)[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*huanshizhineng\.com\b"),
 }
 # Public product defaults that are part of the device contract, not infrastructure.
 ALLOWED = {
     "private IPv4": {"192.168.3.100"},
+    # Third-party upstream text: Livox message headers and the rovio export template.
+    "developer home": {"/home/dji", "/home/user"},
 }
 SKIP = {"LICENSE", "tools/check_public.py"}
 

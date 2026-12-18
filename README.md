@@ -24,8 +24,25 @@ each consumer.
 | `scripts/fast_container.py`, `scripts/kalibr_container.py`, `docker_tools.py` | Offline Docker fallbacks for FAST and Kalibr |
 | `scripts/inspect_mcap_crc.py` | Read-only MCAP CRC diagnosis used after a recording read error |
 
-The native SDK bridge (`libhscalib_sdk_bridge`), FAST-Calib2, TSCM and Kalibr binaries are not
-part of this repository; tool paths come from the consumer's tools configuration.
+| `algorithms/tscm/` | TSCM multi-camera (Triple Sphere fisheye) calibration used by station A |
+| `algorithms/fast_calib/` | ROS-free FAST-Calib2: `fast_calib`, `rig_calib`, `fast_visualize` for station B |
+| `algorithms/kalibr/` | ROS-free Kalibr camera–IMU calibration used by VINS |
+
+The algorithm directories are source snapshots; see [algorithms/UPSTREAM.md](algorithms/UPSTREAM.md)
+for their origin, the changes made on import and their licenses. The native SDK bridge
+(`libhscalib_sdk_bridge`) is not part of this repository; tool paths come from the consumer's tools
+configuration.
+
+## Building the native tools
+
+```bash
+cmake -S . -B build -G Ninja -DHSCALIB_WITH_KALIBR=ON   # TSCM and FAST are on by default; Ninja avoids the macOS make 3.81 jobserver failure
+cmake --build build                          # builds, runs each tool's tests, installs to build/stage
+```
+
+Dependencies: CMake ≥ 3.16, C++17, OpenCV 4 (with ArUco), Eigen3, Ceres; FAST also needs PCL and
+GTest; Kalibr needs Python 3 with NumPy, Boost (incl. Boost.Python), SuiteSparse, TBB and BLAS/LAPACK
+(see `algorithms/kalibr/rosfree/README.md`; macOS: `algorithms/kalibr/build_macos.sh`).
 
 ## Usage
 
@@ -51,4 +68,6 @@ callers pass their own limits per job.
 
 ## License
 
-[MPL-2.0](LICENSE)
+`hscalib_core/`, `scripts/` and `tools/`: [MPL-2.0](LICENSE). `algorithms/fast_calib/`: GPL-2.0.
+`algorithms/kalibr/`: BSD-3-Clause. `algorithms/tscm/`: license not yet determined
+([LICENSE-PENDING](algorithms/tscm/LICENSE-PENDING.md)).
