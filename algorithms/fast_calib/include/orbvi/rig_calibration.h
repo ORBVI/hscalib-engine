@@ -31,7 +31,7 @@ CenterOrderResult chooseBestLidarCenterOrder(
 
 struct RigScene {
   std::string name;
-  // One observation per camera, at most four. Each marker ID owns four
+  // At most one observation per rig camera. Each marker ID owns four
   // corners in exactly BoardModel::cornersForId order; SDKs must configure
   // physical board dimensions through BoardModel rather than change points.
   std::vector<BoardObservation> observations;
@@ -58,6 +58,10 @@ struct RigCalibrationOptions {
   bool compute_covariance = true;
   bool compute_leave_one_out = true;
   BoardPoseOptions board_pose_options;
+  // Optional LiDAR-to-IMU transform (IMU <- LiDAR, metres) of the caller's LiDAR. When given,
+  // the result also carries the camera-to-IMU transforms; the solve itself does not use it.
+  bool has_T_imu_lidar = false;
+  Eigen::Isometry3d T_imu_lidar = Eigen::Isometry3d::Identity();
 };
 
 struct ResidualStatistics {
@@ -97,6 +101,8 @@ struct RigCalibrationResult {
   Eigen::Vector3d rotation_sigma_deg = Eigen::Vector3d::Zero();
   Eigen::Vector3d translation_sigma_m = Eigen::Vector3d::Zero();
   std::map<int, Eigen::Isometry3d> T_camera_lidar;
+  // Valid only when RigCalibrationOptions::has_T_imu_lidar: T_cam0_lidar * T_imu_lidar^-1.
+  bool imu_valid = false;
   Eigen::Isometry3d T_cam0_imu = Eigen::Isometry3d::Identity();
   std::map<int, Eigen::Isometry3d> T_camera_imu;
   std::vector<RigSceneStatistics> scenes;
@@ -115,9 +121,9 @@ class RigCalibration {
       const CameraRig& rig, const BoardModel& board,
       const std::vector<RigScene>& scenes,
       const RigCalibrationOptions& options = RigCalibrationOptions());
-
-  // Factory nominal transform: LiDAR coordinates -> built-in IMU coordinates.
-  static Eigen::Isometry3d nominalTImuLidar();
 };
+
+// True when `transform` is finite and rigid (orthonormal rotation, determinant 1).
+bool isRigidTransform(const Eigen::Isometry3d& transform);
 
 }  // namespace orbvi

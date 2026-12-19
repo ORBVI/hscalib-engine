@@ -20,7 +20,9 @@ MPL-2.0 license at the repository root.
   ORBVI-written files were kept: `calibration_options.*`, `calibration_transform.*`,
   `calibration_solver.*` (calibration body rewritten), `tests/test_calibration_*.cpp`,
   `tests/test_headless_build.sh`. The public API, result formats and command line are unchanged;
-  see `tscm/docs/DESIGN.md`.
+  see `tscm/docs/DESIGN.md`. Later (2026-12-18) the fixed four-camera layout (`front right rear
+  left`, ring pairs, front as the rig frame) became the caller's `--cameras`, `--pairs` and
+  `--reference`.
 - `fast_calib/`: removed internal design/usage notes (`docs/`, `CLAUDE.md`) and README images
   (`pics/`, except the board drawing `pics/FAST-Calib2_board.pdf`); the optional reference-data
   directory is now an explicit parameter (`ORBVI_REFERENCE_DATA`, default empty) and the tests
@@ -40,6 +42,12 @@ MPL-2.0 license at the repository root.
     1280×1088), in `fast_calib`, `rig_calib` and `fast_visualize`;
   - voxel down-sampling outputs in voxel-key order, so RANSAC draws the same samples with libc++,
     libstdc++ and MSVC.
+  Product settings made parameters (2026-12-18): the Livox MID-360 nominal LiDAR-to-IMU offset
+  (`RigCalibration::nominalTImuLidar`) was removed; the caller passes `T_imu_lidar` and IMU
+  transforms are reported only then. The joint-solve quality limits apply only when the manifest
+  has `thresholds` (exit 6 only then); without them the metrics are reported ungated. A scene may
+  have one observation per rig camera instead of at most four, and the visualization's geometry
+  frame is named `cam0` instead of `front_optical`.
   The FAST sources inside that container image already handled the resolution differently from
   `29a502a`; the exact commit they were built from can no longer be traced.
 - `kalibr/`: removed the two catkin helper packages (a build helper and an OpenCV wrapper), the

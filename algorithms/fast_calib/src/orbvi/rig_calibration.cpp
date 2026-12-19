@@ -166,7 +166,8 @@ bool validOptions(const RigCalibrationOptions& options) {
       positive(options.board_pose_options.max_reprojection_rms_px) &&
       positive(options.board_pose_options.cauchy_scale_px) &&
       options.board_pose_options.min_markers >= 1 &&
-      options.board_pose_options.min_markers <= 4;
+      options.board_pose_options.min_markers <= 4 &&
+      (!options.has_T_imu_lidar || isRigidTransform(options.T_imu_lidar));
 }
 
 bool prepare(const CameraRig& rig, const BoardModel& board,
@@ -175,7 +176,7 @@ bool prepare(const CameraRig& rig, const BoardModel& board,
              std::vector<PreparedScene>& scenes, std::string& error) {
   if (input.empty()) { error = "No scenes were supplied"; return false; }
   if (rig.cameras.empty()) { error = "The camera rig is empty"; return false; }
-  if (!validOptions(options)) { error = "Noise scales, Cauchy scales, quality gate, plane sample count, iterations and thread counts must be positive and finite, and marker count must be in [1,4]"; return false; }
+  if (!validOptions(options)) { error = "Noise scales, Cauchy scales, quality gate, plane sample count, iterations and thread counts must be positive and finite, marker count must be in [1,4], and T_imu_lidar must be rigid"; return false; }
   if (!(board.marker_size > 0) || !(board.center_width > 0) ||
       !(board.center_height > 0) || !(board.marker_half_width > 0) ||
       !(board.marker_half_height > 0) ||
@@ -199,8 +200,9 @@ bool prepare(const CameraRig& rig, const BoardModel& board,
     if (source.name.empty() || !names.insert(source.name).second) {
       error = "Every scene must have a unique nonempty name"; return false;
     }
-    if (source.lidar_centers.size() != 4 || source.observations.empty() || source.observations.size() > 4) {
-      error = prefix + "exactly four LiDAR centres and one to four camera observations are required"; return false;
+    if (source.lidar_centers.size() != 4 || source.observations.empty() ||
+        source.observations.size() > rig.cameras.size()) {
+      error = prefix + "exactly four LiDAR centres and one observation for each of one or more rig cameras are required"; return false;
     }
     PreparedScene scene;
     scene.input = &source;
@@ -417,10 +419,13 @@ CenterOrderResult chooseBestLidarCenterOrder(
   return result;
 }
 
-Eigen::Isometry3d RigCalibration::nominalTImuLidar() {
-  Eigen::Isometry3d transform = Eigen::Isometry3d::Identity();
-  transform.translation() = Eigen::Vector3d(-0.011, -0.02329, 0.04412);
-  return transform;
+bool isRigidTransform(const Eigen::Isometry3d& transform) {
+  const Eigen::Matrix4d m = transform.matrix();
+  if (!m.allFinite()) return false;
+  if ((m.row(3) - Eigen::RowVector4d(0, 0, 0, 1)).cwiseAbs().maxCoeff() > 1e-12) return false;
+  const Eigen::Matrix3d r = transform.linear();
+  return (r.transpose() * r - Eigen::Matrix3d::Identity()).cwiseAbs().maxCoeff() < 1e-6 &&
+         std::abs(r.determinant() - 1.0) < 1e-6;
 }
 
 RigCalibrationResult RigCalibration::solve(
@@ -451,11 +456,12 @@ RigCalibrationResult RigCalibration::solve(
     result.rotation_sigma_deg = solution.covariance.diagonal().head<3>().cwiseSqrt() * kRadToDeg;
     result.translation_sigma_m = solution.covariance.diagonal().tail<3>().cwiseSqrt();
   }
-  result.T_cam0_imu = solution.lidar * nominalTImuLidar().inverse();
+  result.imu_valid = options.has_T_imu_lidar;
+  if (result.imu_valid) result.T_cam0_imu = solution.lidar * options.T_imu_lidar.inverse();
   for (const auto& camera : rig.cameras) {
     const Eigen::Isometry3d T_camera_cam0 = camera.second.T_cam0_cam.inverse();
     result.T_camera_lidar[camera.first] = T_camera_cam0 * solution.lidar;
-    result.T_camera_imu[camera.first] = T_camera_cam0 * result.T_cam0_imu;
+    if (result.imu_valid) result.T_camera_imu[camera.first] = T_camera_cam0 * result.T_cam0_imu;
   }
   std::map<int, std::vector<double>> camera_errors;
   for (std::size_t s = 0; s < scenes.size(); ++s) {

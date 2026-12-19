@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include <Eigen/Geometry>
 #include <opencv2/core.hpp>
 
 #include "orbvi/calibration_io.h"
@@ -56,9 +57,20 @@ std::string replaceOnce(std::string source, const std::string& before, const std
     return source;
 }
 
+// An example LiDAR-to-IMU transform (a small rotation and offset), as a caller passes it.
+Eigen::Isometry3d exampleTImuLidar() {
+    Eigen::Isometry3d transform = Eigen::Isometry3d::Identity();
+    transform.linear() = Eigen::AngleAxisd(0.02, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    transform.translation() = Eigen::Vector3d(-0.011, -0.02329, 0.04412);
+    return transform;
+}
+
 std::string rawManifest() {
     return R"JSON({
  "camera_config_path":"rig/camera_config.yaml",
+ "T_imu_lidar":[[0.99980000666657776,-0.019998666693333080,0,-0.011],
+                [0.019998666693333080,0.99980000666657776,0,-0.02329],
+                [0,0,1,0.04412],[0,0,0,1]],
  "max_incidence_deg":117.0,
  "board":{"marker_size":0.18,"marker_half_width":0.60,
    "marker_half_height":0.38,"center_width":0.56,"center_height":0.44,
@@ -168,6 +180,56 @@ TEST_F(CalibrationIOTest, RoundTripPreservesSolverSettingsAndQualityThresholds) 
     EXPECT_DOUBLE_EQ(original.thresholds.max_leave_one_out_translation_m,
                      restored.thresholds.max_leave_one_out_translation_m);
     EXPECT_EQ(original.thresholds.min_scenes, restored.thresholds.min_scenes);
+    EXPECT_TRUE(original.has_thresholds);
+    EXPECT_TRUE(restored.has_thresholds);
+    ASSERT_TRUE(original.options.has_T_imu_lidar);
+    ASSERT_TRUE(restored.options.has_T_imu_lidar);
+    EXPECT_LT((original.options.T_imu_lidar.matrix() - exampleTImuLidar().matrix()).cwiseAbs().maxCoeff(), 1e-12);
+    EXPECT_LT((restored.options.T_imu_lidar.matrix() - exampleTImuLidar().matrix()).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+TEST_F(CalibrationIOTest, ThresholdsAndImuTransformAreOptionalAndStayAbsent) {
+    auto json = replaceOnce(rawManifest(), R"("thresholds":{"max_rotation_sigma_deg":0.07,"max_translation_sigma_m":0.003,
+   "max_reprojection_rms_px":0.9,"max_center_rms_m":0.012,"max_plane_rms_m":0.025,
+   "max_leave_one_out_rotation_deg":0.08,"max_leave_one_out_translation_m":0.0016,
+   "min_scenes":4},)", "");
+    json = replaceOnce(json, R"( "T_imu_lidar":[[0.99980000666657776,-0.019998666693333080,0,-0.011],
+                [0.019998666693333080,0.99980000666657776,0,-0.02329],
+                [0,0,1,0.04412],[0,0,0,1]],)", "");
+    const auto input = orbvi::readCalibrationInput(writeManifest(json).string());
+    EXPECT_FALSE(input.has_thresholds);
+    EXPECT_FALSE(input.options.has_T_imu_lidar);
+    const auto path = directory / "roundtrip.json";
+    orbvi::writeSceneInput(path.string(), input);
+    const auto text = readText(path);
+    EXPECT_EQ(text.find("thresholds"), std::string::npos);
+    EXPECT_EQ(text.find("T_imu_lidar"), std::string::npos);
+    const auto restored = orbvi::readCalibrationInput(path.string());
+    EXPECT_FALSE(restored.has_thresholds);
+    EXPECT_FALSE(restored.options.has_T_imu_lidar);
+    // An empty object asks for the gate with the engine's default limits.
+    auto defaults = replaceOnce(rawManifest(), R"("thresholds":{"max_rotation_sigma_deg":0.07,"max_translation_sigma_m":0.003,
+   "max_reprojection_rms_px":0.9,"max_center_rms_m":0.012,"max_plane_rms_m":0.025,
+   "max_leave_one_out_rotation_deg":0.08,"max_leave_one_out_translation_m":0.0016,
+   "min_scenes":4},)", R"("thresholds":{},)");
+    const auto gated = orbvi::readCalibrationInput(writeManifest(defaults, "defaults.json").string());
+    EXPECT_TRUE(gated.has_thresholds);
+    EXPECT_DOUBLE_EQ(gated.thresholds.max_rotation_sigma_deg, orbvi::QualityThresholds().max_rotation_sigma_deg);
+    EXPECT_EQ(gated.thresholds.min_scenes, orbvi::QualityThresholds().min_scenes);
+}
+
+TEST_F(CalibrationIOTest, RejectsImuTransformThatIsNotRigid) {
+    for (const std::string bad : {
+             R"([[2,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]])",
+             R"([[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,1,1]])",
+             R"([[1,0,0],[0,1,0],[0,0,1]])",
+             R"("identity")"}) {
+        SCOPED_TRACE(bad);
+        const auto json = replaceOnce(rawManifest(), R"([[0.99980000666657776,-0.019998666693333080,0,-0.011],
+                [0.019998666693333080,0.99980000666657776,0,-0.02329],
+                [0,0,1,0.04412],[0,0,0,1]])", bad);
+        EXPECT_THROW(orbvi::readCalibrationInput(writeManifest(json, "bad.json").string()), std::invalid_argument);
+    }
 }
 
 TEST_F(CalibrationIOTest, AllocatesUniqueDirectoriesAndRejectsUnsafeSerials) {
@@ -274,7 +336,8 @@ orbvi::RigCalibrationResult acceptedResult() {
         Eigen::AngleAxisd(-0.23, Eigen::Vector3d::UnitY()).toRotationMatrix() *
         Eigen::AngleAxisd(0.34, Eigen::Vector3d::UnitZ()).toRotationMatrix();
     result.T_cam0_lidar.translation() = Eigen::Vector3d(0.123, -0.045, 0.067);
-    result.T_cam0_imu = result.T_cam0_lidar * orbvi::RigCalibration::nominalTImuLidar().inverse();
+    result.imu_valid = true;
+    result.T_cam0_imu = result.T_cam0_lidar * exampleTImuLidar().inverse();
     for (int camera = 0; camera < 4; ++camera) {
         Eigen::Isometry3d transform = result.T_cam0_lidar;
         transform.translation().x() -= camera * 0.095;
@@ -337,6 +400,7 @@ TEST(CalibrationQuality, RequiresSuccessfulSolverAndAvailableCameraResiduals) {
 
 TEST_F(CalibrationIOTest, FailureReportIsJsonAndDoesNotPublishLivo2Files) {
     orbvi::CalibrationInput input;
+    input.has_thresholds = true;
     input.camera_config_path = "camera_config.yaml";
     orbvi::RigCalibrationResult result;
     result.failure_reason = "camera \"cam2\" rejected\ninvalid corner";
@@ -363,6 +427,9 @@ TEST_F(CalibrationIOTest, FailureReportIsJsonAndDoesNotPublishLivo2Files) {
 
 TEST_F(CalibrationIOTest, SuccessfulReportAndFourCameraFilesKeepMetresAndMatrixOrder) {
     orbvi::CalibrationInput input;
+    input.has_thresholds = true;
+    input.options.has_T_imu_lidar = true;
+    input.options.T_imu_lidar = exampleTImuLidar();
     input.camera_config_path = "camera_config.yaml";
     auto result = acceptedResult();
     const auto metrics = orbvi::assessCalibration(result, input.thresholds);
@@ -373,7 +440,14 @@ TEST_F(CalibrationIOTest, SuccessfulReportAndFourCameraFilesKeepMetresAndMatrixO
     ASSERT_TRUE(report.isOpened());
     EXPECT_EQ(static_cast<int>(report["passed"]), 1);
     EXPECT_EQ(static_cast<int>(report["exit_code"]), 0);
-    EXPECT_EQ(static_cast<int>(report["lidar_imu_is_factory_nominal"]), 1);
+    std::string gate;
+    report["quality_gate"] >> gate;
+    EXPECT_EQ(gate, "applied");
+    EXPECT_TRUE(report["lidar_imu_is_factory_nominal"].empty());
+    ASSERT_EQ(report["T_imu_lidar"].size(), 4u);
+    EXPECT_DOUBLE_EQ(static_cast<double>(report["T_imu_lidar"][1][3]), -0.02329);
+    ASSERT_EQ(report["T_cam0_imu"].size(), 4u);
+    EXPECT_DOUBLE_EQ(static_cast<double>(report["T_cam0_imu"][2][3]), result.T_cam0_imu.translation().z());
     EXPECT_DOUBLE_EQ(static_cast<double>(report["T_cam0_lidar"][0][3]), 0.123);
     EXPECT_DOUBLE_EQ(static_cast<double>(report["T_cam0_lidar"][1][3]), -0.045);
     ASSERT_EQ(report["cameras"].size(), 4u);
@@ -407,6 +481,7 @@ TEST_F(CalibrationIOTest, SuccessfulReportAndFourCameraFilesKeepMetresAndMatrixO
 
 TEST_F(CalibrationIOTest, OutputFailureCleansPartialFilesAndReplacesPassingReport) {
     orbvi::CalibrationInput input;
+    input.has_thresholds = true;
     const auto result = acceptedResult();
     const auto metrics = orbvi::assessCalibration(result, input.thresholds);
     // The first two temporary files can be written; the third cannot.
@@ -427,6 +502,7 @@ TEST_F(CalibrationIOTest, OutputFailureCleansPartialFilesAndReplacesPassingRepor
 
 TEST_F(CalibrationIOTest, QualityFailureKeepsDiagnosticsWithoutPublishingConsumerFiles) {
     orbvi::CalibrationInput input;
+    input.has_thresholds = true;
     const auto result = acceptedResult();
     auto thresholds = input.thresholds;
     thresholds.max_rotation_sigma_deg = 0.001;
@@ -461,6 +537,7 @@ TEST_F(CalibrationIOTest, RejectsFalseSuccessBeforeWritingAnyConsumerFiles) {
 
 TEST_F(CalibrationIOTest, NonFiniteFailedMetricsRemainStandardJson) {
     orbvi::CalibrationInput input;
+    input.has_thresholds = true;
     orbvi::RigCalibrationResult result;
     const std::vector<orbvi::QualityMetric> metrics = {
         {"unavailable_sigma", std::numeric_limits<double>::infinity(), 0.1, false, "covariance unavailable"},
@@ -478,6 +555,46 @@ TEST_F(CalibrationIOTest, NonFiniteFailedMetricsRemainStandardJson) {
     ASSERT_TRUE(report.isOpened());
     EXPECT_EQ(static_cast<int>(report["passed"]), 0);
     EXPECT_FALSE(fs::exists(directory / "cam0_livo2.yaml"));
+}
+
+TEST_F(CalibrationIOTest, WithoutThresholdsReportsMetricsWithoutVerdictAndPublishesFiles) {
+    orbvi::CalibrationInput input;
+    input.camera_config_path = "camera_config.yaml";
+    auto result = acceptedResult();
+    result.imu_valid = false;
+    // Values that a gate would reject are still a solved run without one.
+    result.rotation_sigma_deg = Eigen::Vector3d::Constant(5.0);
+    const auto metrics = orbvi::assessCalibration(result, nullptr);
+    ASSERT_FALSE(metrics.empty());
+    for (const auto& metric : metrics) EXPECT_FALSE(metric.gated) << metric.name;
+    orbvi::writeCalibrationReport(directory.string(), input, result, metrics, orbvi::ExitCode::Success);
+    cv::FileStorage report((directory / "report.json").string(),
+                            cv::FileStorage::READ | cv::FileStorage::FORMAT_JSON);
+    ASSERT_TRUE(report.isOpened());
+    EXPECT_TRUE(report["passed"].empty());
+    std::string gate;
+    report["quality_gate"] >> gate;
+    EXPECT_EQ(gate, "not_requested");
+    EXPECT_EQ(static_cast<int>(report["exit_code"]), 0);
+    EXPECT_TRUE(report["thresholds"].empty());
+    EXPECT_TRUE(report["T_imu_lidar"].empty());
+    EXPECT_TRUE(report["T_cam0_imu"].empty());
+    bool found = false;
+    for (const auto& metric : report["metrics"]) {
+        EXPECT_TRUE(metric["threshold"].empty());
+        EXPECT_TRUE(metric["passed"].empty());
+        EXPECT_EQ(static_cast<int>(metric["gated"]), 0);
+        std::string name;
+        metric["name"] >> name;
+        if (name == "rotation_sigma_deg") {
+            found = true;
+            EXPECT_DOUBLE_EQ(static_cast<double>(metric["value"]), 5.0);
+        }
+    }
+    EXPECT_TRUE(found);
+    for (int camera = 0; camera < 4; ++camera) {
+        EXPECT_TRUE(fs::exists(directory / ("cam" + std::to_string(camera) + "_livo2.yaml")));
+    }
 }
 
 }  // namespace

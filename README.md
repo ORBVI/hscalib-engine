@@ -2,15 +2,17 @@
 
 Calibration algorithms, built and run without ROS or containers:
 
-- **TSCM**: intrinsics (Triple Sphere fisheye model) and extrinsics of a four-camera rig from
-  synchronized checkerboard images, implemented from the OmniVidar paper
+- **TSCM**: intrinsics (Triple Sphere fisheye model) and extrinsics of a rig of one to sixteen
+  fisheye cameras from synchronized checkerboard images, implemented from the OmniVidar paper
   ([design](algorithms/tscm/docs/DESIGN.md)).
 - **FAST-Calib2**: camera–LiDAR scene extraction and joint extrinsic solve.
 - **Kalibr**: stereo camera calibration and camera–IMU calibration of one recording.
 
 The engine is a library of algorithms. It works on files with explicit parameters and reports
-results and quality metrics; it never opens a device and has no product models, stations, job
-queue, sample selection or pass/fail policy. Callers such as ORBVI Studio
+results and quality metrics; it never opens a device and has no product models, camera layouts,
+sensor mounting values, stations, job queue, sample selection or pass/fail policy. Settings that
+belong to a product (which cameras and how they overlap, a LiDAR's IMU offset, quality limits) are
+parameters; `examples/` has reference values. Callers such as ORBVI Studio
 (`native/orbvi-calibration/engine`, git submodule) decide which data to use, which parameters to
 pass and whether a result is good enough.
 
@@ -26,6 +28,8 @@ pass and whether a result is good enough.
 | `scripts/inspect_mcap_crc.py` | Read-only MCAP chunk CRC diagnosis |
 | `hscalib_core/` | Python interfaces: `tscm`, `fast`, `kalibr`; `vins_solve` (Kalibr parameter set and solve) and `vins_bag` (dataset directory → ROS1 bag) |
 | `examples/vins/` | Reference Kalibr parameter sets (the engine has no built-in set) |
+| `examples/tscm/` | A four-camera ring layout for TSCM |
+| `examples/fast/` | A LiDAR-to-IMU transform (Livox MID-360 nominal) and a full set of joint-solve quality limits |
 | `tools/` | `check_no_ros.py`, `check_public.py` (run in CI) |
 
 Nothing here builds against or runs ROS: no catkin, no ROS package or message dependency, no ROS
@@ -43,13 +47,37 @@ files, metrics and the OpenCV version used.
 
 | Python | Tool | Inputs | Outputs |
 | --- | --- | --- | --- |
-| `tscm.calibrate(executable, dataset, output, columns=, rows=, square_mm=, max_images=)` | `TSCM_Calib` | `frames/<role>/` images of `front right rear left` | `tscm_physical.yaml` (`tscm-physical-v3`), `tscm_report.json` (`tscm-report-v1`: detections, common observations, reprojection errors, `opencv_version`) |
-| `fast.extract(workdir, export=, camera_config=, config=, output=, serial=, …tools)` | `fast_native.py --mode extract` | `hscalib-b-export-v1` export, camera YAML, FAST configuration (board, limits) | scene files of one camera |
-| `fast.solve(workdir, manifest=, output=, serial=, …tools)` | `fast_native.py --mode solve` | manifest of extracted scenes | `report.json` (extrinsics, uncertainties, metrics, `opencv_version`); `passed` = rig_calib's limits (exit 0) or not (exit 6) |
+| `tscm.calibrate(executable, dataset, output, cameras=, pairs=, reference=, columns=, rows=, square_mm=, max_images=)` | `TSCM_Calib` | `frames/<camera>/` images of the given cameras; which camera pairs see the board together; the reference camera (rig frame) | `tscm_physical.yaml` (`tscm-physical-v3`), `tscm_report.json` (`tscm-report-v1`: cameras, reference, detections, common observations per pair, reprojection errors, `opencv_version`) |
+| `fast.extract(workdir, export=, camera_config=, config=, output=, serial=, …tools)` | `fast_native.py --mode extract` | `hscalib-b-export-v1` export, camera YAML, FAST configuration (board, LiDAR, solver; optional `thresholds` and `T_imu_lidar`) | scene files of one camera |
+| `fast.solve(workdir, manifest=, output=, serial=, …tools)` | `fast_native.py --mode solve` | manifest of extracted scenes (optional `thresholds`, `T_imu_lidar`) | `report.json` (extrinsics, uncertainties, metrics, `opencv_version`; `T_cam0_imu` with `T_imu_lidar`); `passed`: the manifest's limits met (exit 0) or not (exit 6), `None` without limits |
 | `kalibr.solve_bag(python, kalibr_prefix, bag, parameters, output)` | `kalibr_native.py --mode bag` | ROS1 bag with two image topics and an IMU topic; parameter set | Kalibr outputs and `<bag>-solve.json` (parameters, IMU rate used and measured, sampling, optimization summary, `camchain_imucam`, `opencv_version`) |
 | `vins_bag.write_bag(dataset, bag, topics, frame_ids, image_size)` | (Kalibr environment) | `timed-images.jsonl`, images, `imu.jsonl` | ROS1 bag, read back and checked |
 
 A failing tool raises `hscalib_core._run.ToolError` with its exit code and the end of its output.
+
+### Product settings are parameters
+
+- **TSCM camera layout.** `--cameras` names the image directories in output order, `--pairs`
+  the camera pairs that see the board in common frames (each pair must share a frame, and the
+  pairs must connect every camera to the reference), `--reference` the camera whose frame is the
+  rig frame (default: the first). The report lists common observations per given pair.
+  `examples/tscm/four-camera-ring.json` is the front/right/rear/left ring.
+- **FAST LiDAR-to-IMU transform.** `T_imu_lidar` (4×4, IMU ← LiDAR, metres) in the manifest or
+  extraction configuration. With it the joint report adds `T_cam0_imu` and echoes the transform;
+  without it the report has no IMU transforms. `examples/fast/mid360-lidar-imu.json` has the
+  Livox MID-360 nominal offset.
+- **FAST quality limits.** `thresholds` in the manifest asks rig_calib for a verdict: each given
+  limit replaces the engine default (`examples/fast/quality-limits.json` lists all of them with
+  the default values; `{}` uses the defaults), the report has `"quality_gate": "applied"`,
+  `passed`, and per metric `threshold` and `passed`; a solved run that fails a limit exits 6 and
+  writes no `cam*_livo2.yaml`. Without `thresholds` the report has
+  `"quality_gate": "not_requested"`, every metric with `"gated": 0` and its value only, no
+  `passed`; a solved run exits 0 and writes the extrinsic files, and the caller judges the
+  metrics. Exit 6 therefore occurs only when the caller asked for limits, the same contract as
+  TSCM and Kalibr, which report metrics and leave the judgement to the caller.
+  The extraction step still rejects a single scene whose LiDAR/camera centre fit exceeds
+  `thresholds.max_center_rms_m` (default 0.02 m): that is an input check of one scene, not the
+  verdict on the calibration.
 
 ## Building the native tools
 

@@ -208,7 +208,15 @@ TEST(RigCalibration, RecoversNoisyJointPoseAndMarginalCovariance) {
 
 TEST(RigCalibration, DerivesExactlyConsistentCameraAndImuTransforms) {
   const auto data = synthetic(0.0, 0.0, 0.0, false);
-  const auto result = RigCalibration::solve(data.rig, data.board, data.scenes, quickOptions());
+  // A caller's LiDAR-to-IMU transform with rotation and offset.
+  Eigen::Isometry3d T_imu_lidar = Eigen::Isometry3d::Identity();
+  T_imu_lidar.linear() = Eigen::AngleAxisd(0.03, Eigen::Vector3d(1, 2, 3).normalized()).toRotationMatrix();
+  T_imu_lidar.translation() = Eigen::Vector3d(-0.011, -0.02329, 0.04412);
+  auto options = quickOptions();
+  options.has_T_imu_lidar = true;
+  options.T_imu_lidar = T_imu_lidar;
+  const auto result = RigCalibration::solve(data.rig, data.board, data.scenes, options);
+  ASSERT_TRUE(result.imu_valid);
   ASSERT_TRUE(result.success) << result.failure_reason;
   EXPECT_LT(rotationError(result.T_cam0_lidar, data.truth), 1e-7);
   EXPECT_LT((result.T_cam0_lidar.translation() - data.truth.translation()).norm(), 1e-9);
@@ -217,7 +225,7 @@ TEST(RigCalibration, DerivesExactlyConsistentCameraAndImuTransforms) {
   for (const auto& a : data.rig.cameras) {
     const Eigen::Isometry3d expected = a.second.T_cam0_cam.inverse() * data.truth;
     EXPECT_LT((result.T_camera_lidar.at(a.first).matrix() - expected.matrix()).norm(), 1e-8);
-    EXPECT_LT(((result.T_camera_imu.at(a.first) * RigCalibration::nominalTImuLidar()).matrix() -
+    EXPECT_LT(((result.T_camera_imu.at(a.first) * T_imu_lidar).matrix() -
                result.T_camera_lidar.at(a.first).matrix()).norm(), 1e-12);
     EXPECT_EQ(result.camera_reprojection_px.at(a.first).count, 96u);
     for (const auto& b : data.rig.cameras) {
@@ -226,11 +234,25 @@ TEST(RigCalibration, DerivesExactlyConsistentCameraAndImuTransforms) {
       EXPECT_LT((via_lidar.matrix() - fixed_rig.matrix()).norm(), 1e-12);
     }
   }
-  EXPECT_LT(((result.T_cam0_imu * RigCalibration::nominalTImuLidar()).matrix() -
+  EXPECT_LT(((result.T_cam0_imu * T_imu_lidar).matrix() -
              result.T_cam0_lidar.matrix()).norm(), 1e-12);
   EXPECT_FALSE(result.covariance_valid);
   EXPECT_FALSE(result.leave_one_out_valid);
   EXPECT_TRUE(result.leave_one_out.empty());
+}
+
+TEST(RigCalibration, ImuTransformsOnlyFromTheCallersLidarImuTransform) {
+  const auto data = synthetic(0.0, 0.0, 0.0, false);
+  const auto without = RigCalibration::solve(data.rig, data.board, data.scenes, quickOptions());
+  ASSERT_TRUE(without.success) << without.failure_reason;
+  EXPECT_FALSE(without.imu_valid);
+  EXPECT_TRUE(without.T_camera_imu.empty());
+  auto options = quickOptions();
+  options.has_T_imu_lidar = true;
+  options.T_imu_lidar.linear() = 2.0 * Eigen::Matrix3d::Identity();
+  const auto rejected = RigCalibration::solve(data.rig, data.board, data.scenes, options);
+  EXPECT_FALSE(rejected.success);
+  EXPECT_NE(rejected.failure_reason.find("T_imu_lidar"), std::string::npos);
 }
 
 TEST(RigCalibration, SupportsOneSceneAndOrderedSdkInput) {

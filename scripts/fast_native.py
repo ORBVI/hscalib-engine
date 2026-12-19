@@ -39,7 +39,7 @@ VISUALIZATION_SCHEMA = "hscalib-b-visualization-v1"
 TOOL_NAMES = ("fast_calib", "rig_calib", "fast_visualize")
 TOOL_FLAGS = {"fast_calib": "--fast-calib", "rig_calib": "--rig-calib", "fast_visualize": "--visualize"}
 # Exit codes of rig_calib after which a report exists and overlays are rendered
-# (0: passed, 6: solved but quality gates failed).
+# (0: solved, and passed the quality limits if the manifest gave any; 6: solved but a limit failed).
 SOLVE_RENDER_CODES = (0, 6)
 LIVOX_HEADER = struct.Struct("<QIBBBB")
 LIVOX_POINT_SIZE = 19  # <IfffBBB
@@ -266,8 +266,10 @@ def extract(args: argparse.Namespace, tools: dict[str, Path], env: dict[str, str
     scene["cloud_preview"] = exported.get("cloud_preview", [])
     scene["camera_images"] = [{"camera_index": v["camera_index"], "image": str(visualization / v["image"]),
                                "failure_reason": v.get("failure_reason", "")} for v in raw_views]
-    # Explicit job configuration is also the joint solver's frozen configuration.
-    for key in ("board", "max_incidence_deg", "solver", "thresholds"):
+    # Explicit job configuration is also the joint solver's frozen configuration. Without
+    # "thresholds" the joint solve reports metrics without a verdict; "T_imu_lidar" (the caller's
+    # LiDAR-to-IMU transform) adds the camera-to-IMU transforms to its report.
+    for key in ("board", "max_incidence_deg", "solver", "thresholds", "T_imu_lidar"):
         if key in config:
             combined[key] = config[key]
     write_json(output / "scene.json", combined)

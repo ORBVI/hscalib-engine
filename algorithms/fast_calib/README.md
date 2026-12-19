@@ -99,7 +99,7 @@ build/orbvi/rig_calib \
   --serial orbvi-4vl-001
 ```
 
-旧的追加圆心文本和“取最后三条”流程已删除。相机圆心按码槽对应，雷达中心通过 24 种排列建立对应，不依赖板子正装或雷达安装朝向。最终只有联合报告 `stage=joint_calibration` 且 `passed=1` 时才导出 `cam0_livo2.yaml` 至 `cam3_livo2.yaml`。
+旧的追加圆心文本和“取最后三条”流程已删除。相机圆心按码槽对应，雷达中心通过 24 种排列建立对应，不依赖板子正装或雷达安装朝向。联合求解只在 manifest 给出 `thresholds` 时判定合格：此时报告带 `quality_gate: applied`、`passed`，有门限不过则退出 6、不导出外参文件；未给出时报告为 `quality_gate: not_requested`，各指标只给数值（`gated: 0`），求解成功即退出 0 并导出各相机的 `cam<i>_livo2.yaml`，是否合格由调用方判断。门限字段及引擎默认值见 `../../examples/fast/quality-limits.json`（`{}` 表示全部用默认值）。雷达到 IMU 的外参 `T_imu_lidar`（4×4，米）也由调用方在 manifest 或提取配置里给出，报告随之给出 `T_cam0_imu`；不给则不输出 IMU 外参。MID-360 的名义值见 `../../examples/fast/mid360-lidar-imu.json`。
 
 板尺寸当前沿用默认值，实测尺寸和新圆环板真实数据验收仍待完成。12 场景旧数据的留一最大旋转变化约 `0.101674°`，超过默认 `0.1°` 门限，会如实判失败；数值回归通过不等于生产标定通过。
 

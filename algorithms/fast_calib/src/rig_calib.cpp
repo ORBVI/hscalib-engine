@@ -40,15 +40,18 @@ int main(int argc,char** argv) {
     code=orbvi::ExitCode::Solver;
     result=orbvi::RigCalibration::solve(rig,input.board,input.scenes,input.options);
     if(!result.success) throw std::runtime_error(result.failure_reason);
-    auto quality=orbvi::assessCalibration(result,input.thresholds);
+    // Quality limits only when the caller gave them; otherwise the metrics are reported as they
+    // are and the caller judges the result.
+    auto quality=orbvi::assessCalibration(result,input.has_thresholds?&input.thresholds:nullptr);
     metrics.insert(metrics.end(),quality.begin(),quality.end());
-    bool pass=std::all_of(metrics.begin(),metrics.end(),[](const auto& m){return m.passed;});
+    bool pass=std::all_of(metrics.begin(),metrics.end(),[](const auto& m){return !m.gated||m.passed;});
     code=pass?orbvi::ExitCode::Success:orbvi::ExitCode::Quality;
     auto reason=pass?"":"calibration did not pass all quality gates";
     auto business_code=code;
     code=orbvi::ExitCode::Output;
     orbvi::writeCalibrationReport(directory,input,result,metrics,business_code,reason);
-    std::cout<<"T_cam0_lidar:\n"<<result.T_cam0_lidar.matrix()<<"\n"<<(pass?"PASS":"FAIL")<<": "<<directory<<"/report.json\n";
+    const char* verdict=!input.has_thresholds?"SOLVED (no quality gate requested)":pass?"PASS":"FAIL";
+    std::cout<<"T_cam0_lidar:\n"<<result.T_cam0_lidar.matrix()<<"\n"<<verdict<<": "<<directory<<"/report.json\n";
     return static_cast<int>(business_code);
   } catch(const std::exception& e) {
     std::cerr<<e.what()<<std::endl;

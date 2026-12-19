@@ -49,6 +49,19 @@ std::vector<Eigen::Vector3d> points3(const cv::FileNode& n) {
   }
   return points;
 }
+Eigen::Isometry3d rigid4(const cv::FileNode& n, const char* name) {
+  if (!n.isSeq() || n.size() != 4) throw std::invalid_argument(std::string(name)+" must be a 4x4 matrix");
+  Eigen::Matrix4d m; int r=0;
+  for (const auto& row : n) {
+    if (!row.isSeq() || row.size()!=4) throw std::invalid_argument(std::string(name)+" must be a 4x4 matrix");
+    int c=0; for (const auto& v : row) m(r,c++)=scalar(v);
+    ++r;
+  }
+  Eigen::Isometry3d transform(m);
+  transform.matrix() = m;
+  if (!isRigidTransform(transform)) throw std::invalid_argument(std::string(name)+" must be a rigid transform");
+  return transform;
+}
 void array3(cv::FileStorage& out, const Eigen::Vector3d& v) {
   out << "[" << v.x() << v.y() << v.z() << "]";
 }
@@ -73,6 +86,7 @@ void writeBoard(cv::FileStorage& out,const BoardModel& b) {
 }
 void writeSettings(cv::FileStorage& out,const CalibrationInput& input) {
   const auto& o=input.options; const auto& q=input.thresholds;
+  if(o.has_T_imu_lidar) { out << "T_imu_lidar"; matrix(out,o.T_imu_lidar.matrix()); }
   out << "solver" << "{" << "sigma_pixel_px" << o.sigma_pixel_px << "sigma_center_m" << o.sigma_center_m
       << "sigma_plane_m" << o.sigma_plane_m << "cauchy_scale" << o.cauchy_scale
       << "max_iterations" << o.max_iterations << "num_threads" << o.num_threads
@@ -81,6 +95,7 @@ void writeSettings(cv::FileStorage& out,const CalibrationInput& input) {
       << "max_board_reproj_rms_px" << o.board_pose_options.max_reprojection_rms_px
       << "board_cauchy_scale_px" << o.board_pose_options.cauchy_scale_px
       << "min_detected_markers" << o.board_pose_options.min_markers << "}";
+  if(!input.has_thresholds) return;
   out << "thresholds" << "{" << "max_rotation_sigma_deg" << q.max_rotation_sigma_deg
       << "max_translation_sigma_m" << q.max_translation_sigma_m
       << "max_reprojection_rms_px" << q.max_reprojection_rms_px
@@ -155,7 +170,13 @@ CalibrationInput readCalibrationInput(const std::string& path) {
   for(double value:{o.sigma_pixel_px,o.sigma_center_m,o.sigma_plane_m,o.cauchy_scale,o.board_pose_options.max_reprojection_rms_px,o.board_pose_options.cauchy_scale_px}) positive(value,"solver scale");
   if(o.max_iterations<1||o.num_threads<1||o.board_pose_options.min_markers<1||o.board_pose_options.min_markers>4)
     throw std::invalid_argument("invalid solver iteration, thread or marker count");
+  if(!file["T_imu_lidar"].empty()) {
+    o.T_imu_lidar=rigid4(file["T_imu_lidar"],"T_imu_lidar");
+    o.has_T_imu_lidar=true;
+  }
   auto t=file["thresholds"]; auto& q=input.thresholds;
+  input.has_thresholds=!t.empty();
+  if(input.has_thresholds && !t.isMap()) throw std::invalid_argument("thresholds must be an object");
   q.max_rotation_sigma_deg=number(t,"max_rotation_sigma_deg",q.max_rotation_sigma_deg);
   q.max_translation_sigma_m=number(t,"max_translation_sigma_m",q.max_translation_sigma_m);
   q.max_reprojection_rms_px=number(t,"max_reprojection_rms_px",q.max_reprojection_rms_px);
@@ -221,16 +242,23 @@ std::string createRunDirectory(const std::string& root,const std::string& serial
   }
   throw std::runtime_error("cannot allocate unique output directory");
 }
-std::vector<QualityMetric> assessCalibration(const RigCalibrationResult& r,const QualityThresholds& q) {
+std::vector<QualityMetric> assessCalibration(const RigCalibrationResult& r,const QualityThresholds* limits) {
   std::vector<QualityMetric> metrics;
+  const bool gated=limits!=nullptr;
+  const QualityThresholds q=gated?*limits:QualityThresholds();
+  const double none=std::numeric_limits<double>::quiet_NaN();
   auto add=[&](std::string name,double value,double threshold,bool available=true){
+    if(!gated) {
+      metrics.push_back({name,available?value:0,none,false,available?"":"measurement unavailable",false});
+      return;
+    }
     bool pass=available&&std::isfinite(value)&&value<=threshold;
     metrics.push_back({name,available?value:0,threshold,pass,pass?"":(available?"threshold exceeded or non-finite value":"required measurement unavailable")});
   };
   add("solver_success",r.success?0:1,0);
   const bool enough_scenes=r.scenes.size()>=static_cast<std::size_t>(q.min_scenes);
-  metrics.push_back({"minimum_scenes",static_cast<double>(r.scenes.size()),static_cast<double>(q.min_scenes),
-    enough_scenes,enough_scenes?"":"insufficient independent scenes"});
+  metrics.push_back({"minimum_scenes",static_cast<double>(r.scenes.size()),gated?static_cast<double>(q.min_scenes):none,
+    gated&&enough_scenes,!gated||enough_scenes?"":"insufficient independent scenes",gated});
   add("rotation_sigma_deg",r.rotation_sigma_deg.maxCoeff(),q.max_rotation_sigma_deg,r.covariance_valid);
   add("translation_sigma_m",r.translation_sigma_m.maxCoeff(),q.max_translation_sigma_m,r.covariance_valid);
   for(const auto& s:r.scenes) {
@@ -247,11 +275,17 @@ std::vector<QualityMetric> assessCalibration(const RigCalibrationResult& r,const
 void writeCalibrationReport(const std::string& dir,const CalibrationInput& input,const RigCalibrationResult& r,
     const std::vector<QualityMetric>& metrics,ExitCode code,const std::string& reason,bool export_extrinsics) {
   if(code==ExitCode::Success && (!r.success || metrics.empty() ||
-      !std::all_of(metrics.begin(),metrics.end(),[](const QualityMetric& m){return m.passed&&std::isfinite(m.value)&&std::isfinite(m.threshold);})))
+      !std::all_of(metrics.begin(),metrics.end(),[](const QualityMetric& m){
+        return !m.gated || (m.passed&&std::isfinite(m.value)&&std::isfinite(m.threshold));})))
     throw std::invalid_argument("a successful report requires a usable solve and passing quality metrics");
+  // A joint-solve report carries a verdict only when the caller asked for a quality gate. Other
+  // gated metrics (extraction checks, the initial board pose) are preconditions of the solve.
+  const bool verdict=!export_extrinsics || input.has_thresholds;
   cv::FileStorage out(dir+"/report.json",cv::FileStorage::WRITE|cv::FileStorage::FORMAT_JSON);
   if(!out.isOpened()) throw std::runtime_error("cannot write report.json");
-  out << "schema_version" << 1 << "passed" << (code==ExitCode::Success?1:0) << "exit_code" << static_cast<int>(code)
+  out << "schema_version" << 1;
+  if(verdict) out << "passed" << (code==ExitCode::Success?1:0);
+  out << "quality_gate" << (verdict?"applied":"not_requested") << "exit_code" << static_cast<int>(code)
       << "stage" << (export_extrinsics?"joint_calibration":"scene_extraction")
       << "opencv_version" << cv::getVersionString()
       << "failure_reason" << reason << "camera_config_path" << input.camera_config_path
@@ -262,10 +296,13 @@ void writeCalibrationReport(const std::string& dir,const CalibrationInput& input
   for(const auto& m:metrics) {
     bool finite=std::isfinite(m.value)&&std::isfinite(m.threshold);
     out << "{" << "name" << m.name << "value" << (std::isfinite(m.value)?m.value:0)
-        << "value_valid" << static_cast<int>(std::isfinite(m.value))
-        << "threshold" << (std::isfinite(m.threshold)?m.threshold:0)
-        << "comparison" << (m.name=="minimum_scenes"?">=":"<=")
-        << "passed" << static_cast<int>(m.passed&&finite) << "reason" << m.reason << "}";
+        << "value_valid" << static_cast<int>(std::isfinite(m.value));
+    if(m.gated) {
+      out << "threshold" << (std::isfinite(m.threshold)?m.threshold:0)
+          << "comparison" << (m.name=="minimum_scenes"?">=":"<=")
+          << "passed" << static_cast<int>(m.passed&&finite);
+    }
+    out << "gated" << static_cast<int>(m.gated) << "reason" << m.reason << "}";
   }
   out << "]";
   if(r.success) {
@@ -277,8 +314,10 @@ void writeCalibrationReport(const std::string& dir,const CalibrationInput& input
       out << "translation_sigma_m"; array3(out,r.translation_sigma_m);
     }
     out << "leave_one_out_valid" << static_cast<int>(r.leave_one_out_valid);
-    out << "lidar_imu_is_factory_nominal" << 1 << "T_imu_lidar_nominal"; matrix(out,RigCalibration::nominalTImuLidar().matrix());
-    out << "T_cam0_imu"; matrix(out,r.T_cam0_imu.matrix());
+    if(r.imu_valid) {
+      // The caller's LiDAR-to-IMU transform (T_imu_lidar, written with the settings) applied.
+      out << "T_cam0_imu"; matrix(out,r.T_cam0_imu.matrix());
+    }
     out << "cameras" << "[";
     for(const auto& c:r.T_camera_lidar) {
       out << "{" << "camera_index" << c.first << "T_cam_lidar"; matrix(out,c.second.matrix());

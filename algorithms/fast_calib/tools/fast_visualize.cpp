@@ -105,7 +105,7 @@ int main(int argc,char** argv) {
       }
       ++si;
     }
-    out<<"]"<<"view_count"<<int(view_count)<<"geometry"<<"{"<<"frame"<<"front_optical"<<"unit"<<"m"<<"frames"<<"[";
+    out<<"]"<<"view_count"<<int(view_count)<<"geometry"<<"{"<<"frame"<<"cam0"<<"unit"<<"m"<<"frames"<<"[";
     out<<"{"<<"name"<<"LiDAR"<<"matrix";matrix(out,lidar);out<<"}";
     for(const auto& entry:rig.cameras) {out<<"{"<<"name"<<("cam"+std::to_string(entry.first))<<"matrix";matrix(out,entry.second.T_cam0_cam);out<<"}";}
     out<<"]"<<"scenes"<<"[";si=0;

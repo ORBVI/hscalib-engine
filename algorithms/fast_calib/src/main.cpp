@@ -75,7 +75,6 @@ int runFastCalib(ParamSource& nh) {
     input.options.board_pose_options.cauchy_scale_px = params.board_cauchy_scale_px;
     input.options.board_pose_options.max_reprojection_rms_px = params.max_board_reproj_rms_px;
     input.options.max_plane_points_per_scene = params.max_plane_points_per_scene;
-    input.thresholds.max_center_rms_m = params.max_single_center_rmse_m;
     metrics.push_back({"configuration", 1, 1, true, ""});
 
     active_step = "input";
@@ -184,10 +183,10 @@ int runFastCalib(ParamSource& nh) {
     result.success = true;
     result.solver_summary = "Single-scene center initializer; scene.json is input to the joint rig_calib solver";
     result.T_cam0_lidar = rig.at(params.camera_index).T_cam0_cam * order.T_target_lidar;
-    result.T_cam0_imu = result.T_cam0_lidar * orbvi::RigCalibration::nominalTImuLidar().inverse();
+    // The single-scene initializer reports LiDAR extrinsics only; IMU transforms are the joint
+    // solver's, from the caller's T_imu_lidar.
     for (const auto& camera : rig.cameras) {
       result.T_camera_lidar[camera.first] = camera.second.T_cam0_cam.inverse() * result.T_cam0_lidar;
-      result.T_camera_imu[camera.first] = camera.second.T_cam0_cam.inverse() * result.T_cam0_imu;
     }
     orbvi::RigSceneStatistics scene_stats;
     scene_stats.name = scene.name;

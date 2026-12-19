@@ -20,7 +20,7 @@ def merge(paths):
         if output is None:
             output = copy.deepcopy(data)
             output["scenes"] = []
-        for key in ("camera_config_path", "max_incidence_deg", "board", "solver", "thresholds"):
+        for key in ("camera_config_path", "max_incidence_deg", "board", "solver", "thresholds", "T_imu_lidar"):
             if data.get(key) != output.get(key):
                 raise ValueError(f"{path}: inconsistent {key}")
         for scene in data["scenes"]:
