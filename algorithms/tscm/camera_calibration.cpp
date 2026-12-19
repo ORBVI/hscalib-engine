@@ -515,11 +515,14 @@ bool CalibrateMonocular(const CameraData& camera, int columns, int rows, double 
 
 bool CalibrateRig(const std::vector<CameraData>& cameras,
                   const std::vector<MonocularResult>& monocular, int columns, int rows,
-                  double square_size_mm, const SolverOptions& options, RigResult* result,
-                  std::string* reason) {
+                  double square_size_mm, const SolverOptions& options, const RigLayout& layout,
+                  RigResult* result, std::string* reason) {
     const std::size_t n = cameras.size();
-    if (result == nullptr || n == 0 || monocular.size() != n)
+    const std::size_t reference = layout.reference;
+    if (result == nullptr || n == 0 || monocular.size() != n || reference >= n)
         return Fail(reason, "rig_input_invalid");
+    for (const auto& [a, b] : layout.pairs)
+        if (a >= n || b >= n || a == b) return Fail(reason, "rig_input_invalid");
     const auto board = BoardPoints(columns, rows, square_size_mm);
 
     // Per camera: frame -> (view index in CameraData, monocular pose, monocular error).
@@ -542,41 +545,47 @@ bool CalibrateRig(const std::vector<CameraData>& cameras,
         return frames;
     };
 
-    // Initial extrinsics, chaining from camera 0 through cameras with common frames.
+    // Initial extrinsics, chaining from the reference camera through cameras with common frames.
     std::vector<Pose> camera_rig(n);
     std::vector<bool> ready(n, false);
-    ready[0] = true;
+    ready[reference] = true;
     for (bool progress = true; progress;) {
         progress = false;
-        for (std::size_t b = 1; b < n; ++b) {
+        for (std::size_t b = 0; b < n; ++b) {
             if (ready[b]) continue;
-            // Prefer the previous camera (front -> right -> rear -> left), else any ready one.
-            std::size_t reference = n;
+            // Prefer the first listed pair joining b to a placed camera, else any placed camera.
+            std::size_t anchor = n;
             std::vector<int> frames;
-            const std::size_t previous = (b + n - 1) % n;
-            if (ready[previous] && !(frames = common(previous, b)).empty()) {
-                reference = previous;
-            } else {
+            for (const auto& [first, second] : layout.pairs) {
+                if (first != b && second != b) continue;
+                const std::size_t other = first == b ? second : first;
+                if (ready[other] && !(frames = common(other, b)).empty()) {
+                    anchor = other;
+                    break;
+                }
+            }
+            if (anchor == n) {
+                frames.clear();
                 for (std::size_t a = 0; a < n; ++a) {
                     if (!ready[a]) continue;
                     auto candidate = common(a, b);
                     if (candidate.size() > frames.size()) {
                         frames = candidate;
-                        reference = a;
+                        anchor = a;
                     }
                 }
             }
-            if (reference == n || frames.empty()) continue;
+            if (anchor == n || frames.empty()) continue;
             double best = kInf;
             Pose chosen;
             for (int f : frames) {
                 // T_b_rig = T_b_board * T_board_a * T_a_rig
-                const Pose candidate = seen[b].at(f).pose * seen[reference].at(f).pose.Inverse() *
-                                       camera_rig[reference];
+                const Pose candidate = seen[b].at(f).pose * seen[anchor].at(f).pose.Inverse() *
+                                       camera_rig[anchor];
                 std::vector<double> errors;
                 for (int g : frames) {
-                    const Pose predicted = candidate * camera_rig[reference].Inverse() *
-                                           seen[reference].at(g).pose;
+                    const Pose predicted = candidate * camera_rig[anchor].Inverse() *
+                                           seen[anchor].at(g).pose;
                     errors.push_back(ViewError(monocular[b].intrinsics, predicted, board,
                                                cameras[b].views[seen[b].at(g).view].corners));
                 }
@@ -592,7 +601,7 @@ bool CalibrateRig(const std::vector<CameraData>& cameras,
             progress = true;
             std::ostringstream text;
             text << "camera_" << b << ": " << frames.size() << " candidate poses from frames "
-                 << "shared with camera_" << reference << ", median error " << best << " px";
+                 << "shared with camera_" << anchor << ", median error " << best << " px";
             Log(options, text.str());
         }
     }
@@ -632,7 +641,7 @@ bool CalibrateRig(const std::vector<CameraData>& cameras,
             for (int frame : frames[i]) {
                 const auto& corners = cameras[i].views[seen[i].at(frame).view].corners;
                 for (std::size_t k = 0; k < board.size(); ++k) {
-                    if (i == 0) {
+                    if (i == reference) {
                         problem.AddResidualBlock(
                             BoardCornerResidual::Create(corners[k], board[k]),
                             new ceres::HuberLoss(options.huber_px), intrinsics[i].data(),
@@ -705,7 +714,7 @@ bool CalibrateRig(const std::vector<CameraData>& cameras,
         total += sum;
         total_views += view_errors[i].size();
     }
-    result->camera_rig[0] = Pose{};
+    result->camera_rig[reference] = Pose{};
     result->mean_error_px = total / static_cast<double>(total_views);
     return true;
 }

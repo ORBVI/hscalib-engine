@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Synthetic four-fisheye rig with known ground truth, for tests and the comparison tools.
+// Synthetic multi-fisheye rigs with known ground truth, for tests and the comparison tools.
 #pragma once
 
 #include "camera_calibration.hpp"
@@ -17,11 +17,21 @@ struct Rig {
     int height = 1080;
     std::vector<Intrinsics> intrinsics;  // per camera
     std::vector<Pose> camera_rig;        // T_camera_rig; camera 0 is the rig frame
+    cv::Vec3d centre{0, 0, 0};           // body centre in the rig frame; boards are placed around it
 };
 
-// Four outward-looking cameras on a 134 mm square body (front, right, rear, left), with
-// intrinsics in the range of the station A lenses and a few degrees of mounting error.
+// Four outward-looking cameras on a 134 mm square body, with intrinsics in the range of the
+// station A lenses and a few degrees of mounting error.
 Rig StationARig();
+
+// Outward-looking cameras on a 134 mm circle at the given yaw angles (degrees; the first is 0
+// and is the rig frame), intrinsics taken in turn from StationARig and a few degrees of
+// mounting error on every other camera.
+Rig RingRig(const std::vector<double>& yaw_deg);
+
+// The cameras StationARig (4) or RingRig uses for `count` cameras: four is StationARig, two
+// cameras are 90 degrees apart, otherwise evenly spaced.
+Rig TestRig(int count);
 
 // Portable random numbers. The standard distributions (uniform_real_distribution,
 // normal_distribution) are implementation-defined, so one seed gives different scenes with

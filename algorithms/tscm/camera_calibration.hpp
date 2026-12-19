@@ -8,6 +8,8 @@
 #include <opencv2/core.hpp>
 
 #include <array>
+#include <cstddef>
+#include <utility>
 #include <functional>
 #include <string>
 #include <vector>
@@ -80,22 +82,31 @@ bool CalibrateMonocular(const CameraData& camera, int columns, int rows, double 
                         const SolverOptions& options, MonocularResult* result,
                         std::string* reason = nullptr);
 
+// Which camera defines the rig frame, and which pairs of cameras share board observations.
+struct RigLayout {
+    std::size_t reference = 0;
+    // Covisible pairs of camera indices, in preference order for the initialisation.
+    std::vector<std::pair<std::size_t, std::size_t>> pairs;
+};
+
 struct RigResult {
     std::vector<Intrinsics> intrinsics;
-    std::vector<Pose> camera_rig;              // T_camera_rig; camera 0 is the rig frame
+    std::vector<Pose> camera_rig;              // T_camera_rig; the reference camera is the rig frame
     std::vector<std::vector<int>> frames;      // per camera, frames used in the joint solve
     std::vector<double> camera_mean_error_px;  // mean over that camera's corners
     double mean_error_px = 0;                  // mean over all corners
 };
 
 // Joint calibration of N cameras that observe one board: every camera's intrinsics, the
-// camera-to-rig extrinsics (camera 0 fixed as the rig) and one rig-to-board pose per frame,
-// equation (15) extended to the rig. Initialised from the monocular results by chaining
-// adjacent cameras through frames that both observed.
+// camera-to-rig extrinsics (the reference camera fixed as the rig) and one rig-to-board pose
+// per frame, equation (15) extended to the rig. Initialised from the monocular results by
+// chaining cameras through frames that both observed: a camera is placed from the first listed
+// pair that joins it to a placed camera with common frames, else from the placed camera with
+// which it shares the most frames.
 bool CalibrateRig(const std::vector<CameraData>& cameras,
                   const std::vector<MonocularResult>& monocular, int columns, int rows,
-                  double square_size_mm, const SolverOptions& options, RigResult* result,
-                  std::string* reason = nullptr);
+                  double square_size_mm, const SolverOptions& options, const RigLayout& layout,
+                  RigResult* result, std::string* reason = nullptr);
 
 // Mean reprojection error of a view for a given pose (px); +inf when a point is invalid.
 double ViewError(const Intrinsics& intrinsics, const Pose& camera_board,

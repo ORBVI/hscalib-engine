@@ -37,7 +37,37 @@ Rig StationARig() {
         const Pose rig_camera = Pose::FromRt(R_rig_camera, i == 0 ? cv::Vec3d(0, 0, 0) : positions[i]);
         rig.camera_rig.push_back(i == 0 ? Pose{} : rig_camera.Inverse());
     }
+    rig.centre = cv::Vec3d(0, 4, -67);
     return rig;
+}
+
+Rig RingRig(const std::vector<double>& yaw_deg) {
+    const Rig station = StationARig();
+    Rig rig;
+    constexpr double radius = 67.0;
+    rig.centre = cv::Vec3d(0, 0, -radius);
+    for (std::size_t i = 0; i < yaw_deg.size(); ++i) {
+        rig.intrinsics.push_back(station.intrinsics[i % station.intrinsics.size()]);
+        if (i == 0) {
+            rig.camera_rig.push_back(Pose{});
+            continue;
+        }
+        const double yaw = yaw_deg[i] * kDeg;
+        const double k = static_cast<double>(i);
+        const cv::Matx33d R_rig_camera = Ry(yaw) * Rx(3.0 * std::sin(1.7 * k) * kDeg) *
+                                         Ry(0.5 * std::cos(2.3 * k) * kDeg) *
+                                         Rz(3.0 * std::cos(1.1 * k) * kDeg);
+        const cv::Vec3d position = rig.centre + radius * cv::Vec3d(std::sin(yaw), 0.04 * k, std::cos(yaw));
+        rig.camera_rig.push_back(Pose::FromRt(R_rig_camera, position).Inverse());
+    }
+    return rig;
+}
+
+Rig TestRig(int count) {
+    if (count == 4) return StationARig();
+    std::vector<double> yaws;
+    for (int i = 0; i < count; ++i) yaws.push_back(count == 2 ? 90.0 * i : 360.0 * i / count);
+    return RingRig(yaws);
 }
 
 bool ProjectCorners(const Rig& rig, int camera, const Pose& rig_board, const BoardSpec& board,
@@ -72,7 +102,7 @@ double Normal(std::mt19937& random, double sigma) {
 std::vector<Pose> BoardPoses(const Rig& rig, const BoardSpec& board, int count,
                              std::mt19937& random, double max_incidence_deg, double max_roll_deg) {
     const auto unit = [](std::mt19937& r) { return Uniform01(r); };
-    const cv::Vec3d centre(0, 4, -67);
+    const cv::Vec3d centre = rig.centre;
     const cv::Vec3d half((board.columns - 1) * board.square_mm / 2,
                          (board.rows - 1) * board.square_mm / 2, 0);
     std::vector<Pose> poses;

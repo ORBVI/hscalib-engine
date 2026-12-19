@@ -239,16 +239,26 @@ boards).
 
 ## 8. Rig calibration
 
-Camera 0 (front) defines the rig. Starting from the monocular results, each further camera is
-initialised from a camera already placed (preferring the previous one: front → right → rear →
-left): every frame both observed gives a candidate T_b_rig = T_b_board · T_board_a · T_a_rig,
-and the candidate with the smallest median reprojection error over all shared frames is kept.
-Each frame's board pose T_rig_board starts from the camera that fits it best. The joint problem
-then optimises all four intrinsics, T_camera_rig of cameras 1–3 and every T_rig_board with the
-residual of eq. (15) through T_camera_rig · T_rig_board, with the same loss, bounds and view
-rejection as section 7. Frames seen by only one camera stay in the problem (they constrain that
-camera's intrinsics). Reported `detections` are the views used in the final joint solve and
-`common_observations` the frames used by both cameras of each adjacent pair.
+The caller gives the cameras, the pairs of cameras that see the board in common frames and the
+reference camera, which defines the rig (`--cameras`, `--pairs`, `--reference`; nothing about a
+product is built in). Every given pair must share a frame after the monocular stage, and the
+pairs must connect every camera to the reference. Starting from the monocular results, each
+further camera (in index order, repeated until all are placed) is initialised from a camera
+already placed: the partner in the first listed pair that joins it to a placed camera with
+common frames, else the placed camera with which it shares the most frames. Every frame both
+observed gives a candidate T_b_rig = T_b_board · T_board_a · T_a_rig, and the candidate with the
+smallest median reprojection error over all shared frames is kept. For the four-camera ring
+listed front–right, right–rear, rear–left, left–front with reference front this is the
+previous camera of the ring, as in the earlier fixed four-camera version, and a 399-set
+station A job gives the same detections, common observations and errors, with intrinsics within
+2·10⁻⁹ and extrinsics within 2·10⁻⁶° / 10⁻¹² mm of it (run-to-run floating-point differences
+of the multi-threaded solve are of that size). Each frame's board pose T_rig_board starts from
+the camera that fits it best. The joint problem then optimises every camera's intrinsics,
+T_camera_rig of every camera except the reference and every T_rig_board with the residual of
+eq. (15) through T_camera_rig · T_rig_board, with the same loss, bounds and view rejection as
+section 7. Frames seen by only one camera stay in the problem (they constrain that camera's
+intrinsics). Reported `detections` are the views used in the final joint solve and
+`common_observations` the frames used by both cameras of each given pair.
 
 ## 9. Validation with known truth
 
@@ -275,13 +285,18 @@ Parameter differences are printed but not tested.
 
 | Test | data | tolerance | measured |
 | --- | --- | --- | --- |
-| `synthetic_calibration` (corner level) | 160 rig poses, corner noise σ 0.3 px, 8 views corrupted by 3–15 px | cx, cy < 0.5 px; model < 0.35 px to 100°; rotation < 0.05°; centre < 0.5 mm; camera error < 0.45 px; overall 0.30–0.45 px | model 0.15 / 0.12 / 0.10 / 0.10 px; rotation ≤ 0.027°; centre ≤ 0.10 mm; overall 0.374 px (expected 0.376 for σ 0.3); 8 views dropped, as many as were corrupted |
-| `cli_end_to_end` (image level) | 60 rendered sets through the CLI | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | passes (≈ 20 s) |
+| `synthetic_calibration` (corner level), four cameras | 160 rig poses, corner noise σ 0.3 px, 8 views corrupted by 3–15 px | cx, cy < 0.5 px; model < 0.35 px to 100°; rotation < 0.05°; centre < 0.5 mm; camera error < 0.45 px; overall 0.30–0.45 px | model ≤ 0.18 px; rotation ≤ 0.022°; centre ≤ 0.14 mm; overall 0.373 px (expected 0.376 for σ 0.3) |
+| same, two cameras 90° apart | 120 poses | same | model ≤ 0.15 px; rotation ≤ 0.033°; centre ≤ 0.16 mm; overall 0.372 px |
+| same, three cameras 120° apart, reference camera 1 | 120 poses; truth expressed in camera 1's frame | same | model ≤ 0.27 px; rotation ≤ 0.022°; centre ≤ 0.21 mm; overall 0.373 px |
+| same, six cameras 60° apart | 200 poses | same | model ≤ 0.17 px; rotation ≤ 0.013°; centre ≤ 0.20 mm; overall 0.375 px |
+| `cli_end_to_end` (image level) | 60 rendered sets, four cameras; 45 sets, three cameras with reference `cam1` | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | passes (≈ 25 s) |
 | CLI, rendered any-roll set | 150 sets, roll ±180° | same as above | error 0.066 px; model ≤ 0.152 px; rotation ≤ 0.032°; centre ≤ 0.37 mm |
 | CLI, rendered upright set | 150 sets, roll ±30° | same as above | error 0.066 px; model ≤ 0.150 px; rotation ≤ 0.017°; centre ≤ 0.55 mm |
 | `tscm_synthesize verify`, seeds 1–8 | 40 rendered sets each (sparse: 11–26 views per camera, 4–13 shared views between neighbours) | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | all 8 within; model ≤ 0.451 px, rotation ≤ 0.070°, centre ≤ 0.90 mm |
 
-Model differences in px for front / right / rear / left. Rendered corners lie within 100°
+The two-, three- and six-camera rigs (`synthetic::RingRig`) put the cameras on a 134 mm circle
+with intrinsics taken in turn from the station A rig and a few degrees of mounting error. In the
+rows below, model differences are in px for the four station A cameras. Rendered corners lie within 100°
 incidence (`kMaxBoardIncidenceDeg`), so models are compared up to 100°: beyond it the model is
 extrapolated, and fits of equal quality differ there. On the seed sweep above, comparing to
 110° puts one of 8 seeds over 0.5 px (0.563 px); an earlier 40-set dataset gave 0.447 px to 100°

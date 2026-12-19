@@ -1,7 +1,7 @@
 # TSCM — Triple Sphere multi-fisheye calibration
 
-Calibrates the intrinsics of four fisheye cameras (Triple Sphere Camera Model) and their
-extrinsics in one rig from synchronized images of a planar checkerboard. This is a clean-room
+Calibrates the intrinsics of one to sixteen fisheye cameras (Triple Sphere Camera Model) and
+their extrinsics in one rig from synchronized images of a planar checkerboard. This is a clean-room
 implementation of the calibration method in section 3.1 of
 
 > Xie, Wang, Liu. *OmniVidar: Omnidirectional Depth Estimation from Multi-Fisheye Images.*
@@ -41,21 +41,31 @@ ctest --test-dir build -C Release --output-on-failure
 ## Command line
 
 ```bash
-TSCM_Calib --dataset PATH [--output FILE] [--report FILE] [--target-cols N] [--target-rows N] \
+TSCM_Calib --dataset PATH --cameras NAME[,NAME...] --pairs A:B[,A:B...] [--reference NAME] \
+           [--output FILE] [--report FILE] [--target-cols N] [--target-rows N] \
            [--square-size-mm MM] [--max-images N] [--headless]
 ```
 
-* Dataset: `PATH/frames/<role>/` (or `PATH/<role>/`) for the roles `front right rear left`,
-  with `.jpg/.jpeg/.png/.pgm` images; images with the same file stem in all four directories
-  form one synchronized set. `--max-images N` picks N sets evenly over the sorted stems.
+* Cameras: `--cameras` lists the image directories, one per camera; their order is the camera
+  index in the outputs (`cam<i>`). `--pairs` lists the cameras that see the board in common
+  frames: every pair must share at least one frame, and together the pairs must connect every
+  camera to the reference (required with more than one camera). `--reference` is the camera
+  whose frame is the rig frame (default: the first camera). Nothing about a product is built in;
+  a four-camera ring (`front,right,rear,left`, pairs around the ring, reference `front`) is in
+  `../../examples/tscm/four-camera-ring.json`.
+* Dataset: `PATH/frames/<camera>/` (or `PATH/<camera>/`) with `.jpg/.jpeg/.png/.pgm` images;
+  images with the same file stem in all camera directories form one synchronized set.
+  `--max-images N` picks N sets evenly over the sorted stems.
 * Board: `--target-cols` × `--target-rows` inner corners (default 11 × 8; one count odd and
   one even so the board orientation is unique), square size in millimetres (default 50).
 * Outputs (defaults `PATH/results/tscm_physical.yaml` and `PATH/results/tscm_report.json`):
-  `tscm_physical.yaml` (`schema_version: tscm-physical-v3`) holds `cam0..cam3` as
+  `tscm_physical.yaml` (`schema_version: tscm-physical-v3`) holds `camera_role_order` (the
+  camera names in index order), `reference_camera`, `camera_pairs`, `cam<i>` as
   `[fx, fy, cx, cy, xi, lambda, alpha, b, c]` and the transforms `T_rig_camera<i>` (= `Twc<i>`)
-  and `T_camera_rig<i>`, where `T_A_B` maps B coordinates into A, millimetres, rig = front camera.
-  `tscm_report.json` (`tscm-report-v1`) holds detections, adjacent common observations and the
-  mean reprojection error (mean pixel distance over all corners) overall and per camera.
+  and `T_camera_rig<i>`, where `T_A_B` maps B coordinates into A, millimetres, rig = reference
+  camera. `tscm_report.json` (`tscm-report-v1`) holds the cameras, the reference camera,
+  detections per camera, common observations per given pair (`"A-B"`) and the mean reprojection
+  error (mean pixel distance over all corners) overall and per camera.
 * Exit codes: `0` success or `--help`; `2` invalid arguments (usage on stderr); `9` calibration
   failed or the result could not be written (message on stderr after `Calibration failed: `).
   Missing output directories are created. The last stdout line on success is
@@ -66,6 +76,7 @@ TSCM_Calib --dataset PATH [--output FILE] [--report FILE] [--target-cols N] [--t
 
 `calibration_solver.hpp`: `tscm::Calibrate(CalibrationOptions)` returns a `CalibrationResult`
 (throws `std::invalid_argument` for bad input, `std::runtime_error` when the solve fails);
+`CalibrationOptions::cameras`, `pairs` (camera indices) and `reference` are the layout;
 `tscm::CalibrationYaml`, `tscm::CalibrationReport` and `tscm::ValidateResult` serialize and check
 it. CMake targets: `tscm_calibration_core` (object library with everything) and
 `tscm_calibration_options` (argument parsing and dataset discovery).
@@ -80,7 +91,8 @@ Lower level pieces: `triple_sphere_camera.hpp` (projection, unprojection, valid 
 ## Tests
 
 `ctest` runs the camera model checks (round trip over the valid field of view, valid-region
-boundary, Jacobians), the detector on rendered fisheye images, a four-camera calibration on
-synthetic observations with known truth, the option/result contracts, and an end-to-end run of
-`TSCM_Calib` on a rendered dataset. `tscm_synthesize render|verify` generates synthetic
-datasets with ground truth and compares any result YAML with it.
+boundary, Jacobians), the detector on rendered fisheye images, calibrations of two-, three-
+(reference camera 1), four- and six-camera rigs on synthetic observations with known truth, the
+option/result contracts, and end-to-end runs of `TSCM_Calib` on rendered four- and three-camera
+datasets. `tscm_synthesize render [--cameras N]|verify` generates synthetic datasets with ground
+truth and compares any result YAML with it.

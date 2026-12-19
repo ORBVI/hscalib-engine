@@ -1,0 +1,5 @@
+{
+  "cameras": ["front", "right", "rear", "left"],
+  "pairs": [["front", "right"], ["right", "rear"], ["rear", "left"], ["left", "front"]],
+  "reference": "front"
+}
