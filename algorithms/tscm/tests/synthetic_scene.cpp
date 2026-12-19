@@ -117,9 +117,12 @@ std::vector<Pose> BoardPoses(const Rig& rig, const BoardSpec& board, int count,
         const cv::Vec3d bx = Normalized(cv::Vec3d(0, 1, 0).cross(bz));
         const cv::Vec3d by = bz.cross(bx);
         const cv::Matx33d face(bx[0], by[0], bz[0], bx[1], by[1], bz[1], bx[2], by[2], bz[2]);
-        const cv::Matx33d R = face * Rx((-40 + 80 * unit(random)) * kDeg) *
-                              Ry((-40 + 80 * unit(random)) * kDeg) *
-                              Rz((2 * unit(random) - 1) * max_roll_deg * kDeg);
+        // One draw per statement: the operands of * (like function arguments) are evaluated in
+        // an unspecified order, and GCC and Clang differ, which gave Linux other scenes.
+        const double tilt_x = (-40 + 80 * unit(random)) * kDeg;
+        const double tilt_y = (-40 + 80 * unit(random)) * kDeg;
+        const double roll = (2 * unit(random) - 1) * max_roll_deg * kDeg;
+        const cv::Matx33d R = face * Rx(tilt_x) * Ry(tilt_y) * Rz(roll);
         const cv::Vec3d t = centre + distance * dir - R * half;
         const Pose rig_board = Pose::FromRt(R, t);
         bool visible = false;

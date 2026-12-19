@@ -49,9 +49,16 @@ SyntheticData synthetic(double pixel_noise = 0.015,
                         double plane_noise = 0.001,
                         bool planes = true) {
   SyntheticData data;
+  // The same data on every platform: std::mt19937's output is specified by the standard, but
+  // std::normal_distribution is not (libstdc++, libc++ and MSVC differ), so Box-Muller on the
+  // raw 32-bit draws; and one draw per statement, since argument order is unspecified.
   std::mt19937 generator(20261014);
-  std::normal_distribution<double> unit_normal;
-  const auto noise = [&](double sigma) { return sigma * unit_normal(generator); };
+  const auto uniform = [&]() { return (static_cast<double>(generator()) + 0.5) / 4294967296.0; };
+  const auto noise = [&](double sigma) {
+    const double u1 = uniform();
+    const double u2 = uniform();
+    return sigma * std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);
+  };
   for (int c = 0; c < 4; ++c) {
     orbvi::RigCamera camera;
     camera.index = c;
@@ -82,7 +89,9 @@ SyntheticData synthetic(double pixel_noise = 0.015,
           Eigen::Vector2d pixel;
           if (!data.rig.at(c).model.project(T_camera_board * corner, pixel))
             throw std::runtime_error("Synthetic corner outside the camera model");
-          pixel += Eigen::Vector2d(noise(pixel_noise), noise(pixel_noise));
+          const double du = noise(pixel_noise);
+          const double dv = noise(pixel_noise);
+          pixel += Eigen::Vector2d(du, dv);
           observation.board_points.push_back(corner);
           observation.pixels.push_back(pixel);
         }
@@ -92,7 +101,10 @@ SyntheticData synthetic(double pixel_noise = 0.015,
     const auto centers = data.board.centers();
     for (const int k : shuffle) {
       Eigen::Vector3d point = data.truth.inverse() * T_cam0_board * centers[k];
-      point += Eigen::Vector3d(noise(center_noise), noise(center_noise), noise(center_noise));
+      const double dx = noise(center_noise);
+      const double dy = noise(center_noise);
+      const double dz = noise(center_noise);
+      point += Eigen::Vector3d(dx, dy, dz);
       scene.lidar_centers.push_back(point);
     }
     if (planes) {

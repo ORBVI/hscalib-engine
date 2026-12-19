@@ -57,7 +57,12 @@ bool Run(const Case& test) {
         for (std::size_t c = 0; c < n; ++c) {
             std::vector<cv::Point2d> corners;
             if (!ProjectCorners(rig, static_cast<int>(c), poses[f], spec, &corners)) continue;
-            for (auto& p : corners) p += cv::Point2d(noise(random), noise(random));
+            for (auto& p : corners) {
+                // Sequenced draws: argument evaluation order is unspecified (GCC and Clang differ).
+                const double dx = noise(random);
+                const double dy = noise(random);
+                p += cv::Point2d(dx, dy);
+            }
             if (f % 37 == 5) {  // a mis-detected board: shift a corner block by 6 px
                 for (std::size_t k = 0; k < 20; ++k) corners[k].x += 6.0;
                 ++outliers;

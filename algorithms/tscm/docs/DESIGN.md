@@ -295,7 +295,14 @@ Parameter differences are printed but not tested.
 | `tscm_synthesize verify`, seeds 1–8 | 40 rendered sets each (sparse: 11–26 views per camera, 4–13 shared views between neighbours) | model < 0.5 px to 100°; rotation < 0.1°; centre < 1 mm | all 8 within; model ≤ 0.451 px, rotation ≤ 0.070°, centre ≤ 0.90 mm |
 
 The two-, three- and six-camera rigs (`synthetic::RingRig`) put the cameras on a 134 mm circle
-with intrinsics taken in turn from the station A rig and a few degrees of mounting error. In the
+with intrinsics taken in turn from the station A rig and a few degrees of mounting error. The
+scenes use only the raw output of `std::mt19937` (specified by the C++ standard; no
+`std::*_distribution`) with one draw per statement, so GCC, Clang and MSVC generate the same scene:
+when two draws shared one expression, GCC drew them in the other order and Linux saw other
+scenes. The tolerances hold for these fixed scenes, not for every seed: over 30 seeds the largest
+extrinsic rotation error stayed below 0.05° for 29 of 30 four-camera scenes and 28 of 30
+three-camera scenes (worst 0.052° and 0.069°). Relative errors between two cameras do not depend
+on the reference camera (identical to 10⁻⁴° with reference 0, 1 or 2). In the
 rows below, model differences are in px for the four station A cameras. Rendered corners lie within 100°
 incidence (`kMaxBoardIncidenceDeg`), so models are compared up to 100°: beyond it the model is
 extrapolated, and fits of equal quality differ there. On the seed sweep above, comparing to
