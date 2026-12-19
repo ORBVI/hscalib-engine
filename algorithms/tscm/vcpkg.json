@@ -1,0 +1,10 @@
+{
+  "name": "tscm-calib",
+  "version-string": "2.0.0",
+  "description": "Dependencies of TSCM for Windows builds with vcpkg (manifest mode)",
+  "dependencies": [
+    { "name": "opencv4", "default-features": false, "features": ["calib3d", "jpeg", "png"] },
+    { "name": "ceres", "default-features": false },
+    "eigen3"
+  ]
+}

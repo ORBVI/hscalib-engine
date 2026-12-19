@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """ROS-free host adapter for the FAST-Calib2 station B frontend and joint solver.
 
-Drop-in replacement for the Docker image's ``runner.py``: same arguments (plus
-tool locations), same output layout, same exit codes. It needs only the Python
+Same arguments (plus tool locations), output layout and exit codes as the
+former container runner. It needs only the Python
 standard library and three native executables:
 
 * ``fast_calib --params <params.json>``: single-camera scene extraction that
@@ -13,8 +13,8 @@ standard library and three native executables:
 
 Tools are located by explicit ``--fast-calib`` / ``--rig-calib`` / ``--visualize``
 paths, else by name in ``--bin-dir`` (``.exe`` on Windows); at least one of these
-must be given. Prefer explicit paths: job runners that freeze the SHA-256 of absolute
-file paths in the command (``hscalib_core.jobs.tool_snapshot``) then also freeze the binaries.
+must be given. Prefer explicit paths: callers that record the SHA-256 of absolute file
+paths in the command then also cover the binaries.
 Shared libraries are found next to each executable or in its sibling ``lib`` directory.
 
 Part of hscalib-engine; keep it self-contained (standard library only).
@@ -39,7 +39,7 @@ VISUALIZATION_SCHEMA = "hscalib-b-visualization-v1"
 TOOL_NAMES = ("fast_calib", "rig_calib", "fast_visualize")
 TOOL_FLAGS = {"fast_calib": "--fast-calib", "rig_calib": "--rig-calib", "fast_visualize": "--visualize"}
 # Exit codes of rig_calib after which a report exists and overlays are rendered
-# (0: passed, 6: solved but quality gates failed).
+# (0: solved, and passed the quality limits if the manifest gave any; 6: solved but a limit failed).
 SOLVE_RENDER_CODES = (0, 6)
 LIVOX_HEADER = struct.Struct("<QIBBBB")
 LIVOX_POINT_SIZE = 19  # <IfffBBB
@@ -128,7 +128,7 @@ def livox_header(payload: bytes) -> tuple[int, int]:
 
 
 def load_export(dataset: Path) -> dict:
-    """Check an SDK B export the way runner.py's rosbag conversion did, without converting it."""
+    """Check an SDK B export as the former bag conversion did, without converting it."""
     exported = json.loads((dataset / "export.json").read_text(encoding="utf-8"))
     if exported.get("schema_version") != EXPORT_SCHEMA or exported.get("complete") != 1:
         raise ValueError("incomplete SDK B export")
@@ -142,6 +142,29 @@ def load_export(dataset: Path) -> dict:
     if not total or total != int(exported["point_count"]):
         raise ValueError("B point count mismatch")
     return exported
+
+
+def image_size(path: Path) -> tuple[int, int]:
+    """(width, height) from a JPEG or PNG header (standard library only)."""
+    data = path.read_bytes()
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", data[16:24])
+    if data[:2] != b"\xff\xd8":
+        raise ValueError(f"not a JPEG or PNG image: {path}")
+    offset = 2
+    while offset + 4 <= len(data):
+        if data[offset] != 0xFF:
+            raise ValueError(f"corrupt JPEG header: {path}")
+        marker = data[offset + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            offset += 2
+            continue
+        length = struct.unpack(">H", data[offset + 2:offset + 4])[0]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            height, width = struct.unpack(">HH", data[offset + 5:offset + 9])
+            return width, height
+        offset += 2 + length
+    raise ValueError(f"no JPEG frame header: {path}")
 
 
 def fast_parameters(config: dict) -> dict:
@@ -191,8 +214,12 @@ def extract(args: argparse.Namespace, tools: dict[str, Path], env: dict[str, str
     for image in exported["images"]:
         name = "raw-cam" + str(image["camera_index"]) + ".jpg"
         shutil.copy2(dataset / image["path"], visualization / name)
+        try:  # display metadata only; fast_calib itself validates the image
+            width, height = image_size(dataset / image["path"])
+        except (ValueError, struct.error):
+            width = height = None
         raw_views.append({"scene": args.serial, "camera_index": image["camera_index"], "image": name,
-                          "width": 1280, "height": 1080, "corners": [], "centers": [], "cloud": []})
+                          "width": width, "height": height, "corners": [], "centers": [], "cloud": []})
     base = fast_parameters(config)
     base.update(camera_config_path=args.camera_config, lidar_export_dir=str(dataset))
     accepted, attempts = [], []
@@ -239,8 +266,10 @@ def extract(args: argparse.Namespace, tools: dict[str, Path], env: dict[str, str
     scene["cloud_preview"] = exported.get("cloud_preview", [])
     scene["camera_images"] = [{"camera_index": v["camera_index"], "image": str(visualization / v["image"]),
                                "failure_reason": v.get("failure_reason", "")} for v in raw_views]
-    # Explicit job configuration is also the joint solver's frozen configuration.
-    for key in ("board", "max_incidence_deg", "solver", "thresholds"):
+    # Explicit job configuration is also the joint solver's frozen configuration. Without
+    # "thresholds" the joint solve reports metrics without a verdict; "T_imu_lidar" (the caller's
+    # LiDAR-to-IMU transform) adds the camera-to-IMU transforms to its report.
+    for key in ("board", "max_incidence_deg", "solver", "thresholds", "T_imu_lidar"):
         if key in config:
             combined[key] = config[key]
     write_json(output / "scene.json", combined)
@@ -292,6 +321,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("extract requires --camera-config and --config")
     if not (args.bin_dir or args.fast_calib or args.rig_calib or args.visualize):
         parser.error("give --bin-dir or explicit --fast-calib / --rig-calib / --visualize paths")
+    # Jobs run in their own directory; every job file must stay inside it.
+    job = Path.cwd().resolve()
+    for flag in ("input", "output", "camera_config", "config"):
+        value = getattr(args, flag)
+        if value is not None and not Path(value).resolve().is_relative_to(job):
+            parser.error(f"--{flag.replace('_', '-')} must be inside the job directory {job}: {value}")
     return args
 
 

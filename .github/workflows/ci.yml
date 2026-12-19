@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  python:
     strategy:
       fail-fast: false
       matrix:
@@ -17,12 +17,112 @@ jobs:
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install pytest
+      - name: Python test dependencies
+        # rosbags, NumPy and OpenCV run the VINS bag export/read-back tests (skipped without them);
+        # the rosbags minimum is the one pinned for the Kalibr runtime.
+        run: python -m pip install pytest -r algorithms/kalibr/rosfree/deps/requirements.txt numpy opencv-python-headless
       - name: Public hygiene scan
         run: python tools/check_public.py
-      - name: Tests
+      - name: No ROS anywhere
+        run: python tools/check_no_ros.py
+      - name: Engine tests
         run: python -m pytest -q
+      - name: Kalibr ROS-free contract tests
+        working-directory: algorithms/kalibr
+        run: python -W error::ResourceWarning -m unittest discover -s rosfree/tests
+
+  native:
+    name: TSCM and FAST-Calib2 (build + CTest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
+            libopencv-dev libopencv-contrib-dev libceres-dev libeigen3-dev libpcl-dev libgtest-dev
+      - name: Superbuild with tests
+        run: |
+          cmake -S . -B build -G Ninja -DHSCALIB_WITH_TSCM=ON -DHSCALIB_WITH_FAST=ON -DHSCALIB_BUILD_TESTING=ON
+          cmake --build build
+      - name: Installed tools
+        run: ls -l build/stage/bin
+
+  tscm:
+    name: TSCM (${{ matrix.os }}, build + CTest)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/../vcpkg-binary-cache,readwrite
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install opencv@4 ceres-solver
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -S algorithms/tscm -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix opencv@4)"
+      - name: vcpkg binary cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../vcpkg-binary-cache
+          key: vcpkg-tscm-${{ runner.os }}-${{ hashFiles('algorithms/tscm/vcpkg.json') }}
+      - name: Configure (Windows, vcpkg manifest)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "${{ github.workspace }}/../vcpkg-binary-cache" | Out-Null
+          cmake -S algorithms/tscm -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  kalibr-linux:
+    name: Kalibr ROS-free native build (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: algorithms/kalibr
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dependencies (rosfree/deps)
+        run: |
+          sudo apt-get update
+          sed 's/#.*//' rosfree/deps/apt-ubuntu-22.04.txt | xargs sudo apt-get install -y --no-install-recommends
+          /usr/bin/python3 -m pip install --user -r rosfree/deps/requirements.txt
+      - name: Build, import smoke and install
+        env:
+          MPLBACKEND: Agg
+        run: PATH="/usr/bin:$PATH" rosfree/scripts/build_native.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/build/install"
+      - name: Kalibr ROS-free contract tests
+        run: /usr/bin/python3 -W error::ResourceWarning -m unittest discover -s rosfree/tests
+
+  kalibr-macos:
+    name: Kalibr ROS-free native build (macOS arm64)
+    runs-on: macos-15
+    defaults:
+      run:
+        shell: bash -el {0}
+        working-directory: algorithms/kalibr
+    steps:
+      - uses: actions/checkout@v6
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: algorithms/kalibr/rosfree/deps/environment.yml
+          activate-environment: kalibr-rosfree
+      - name: Build, import smoke and install
+        env:
+          MPLBACKEND: Agg
+        run: KALIBR_ENV="$CONDA_PREFIX" ./build_macos.sh "$RUNNER_TEMP/build"
+      - name: Kalibr ROS-free contract tests
+        run: python -W error::ResourceWarning -m unittest discover -s rosfree/tests

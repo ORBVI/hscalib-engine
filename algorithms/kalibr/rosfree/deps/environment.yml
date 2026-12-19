@@ -1,0 +1,40 @@
+# Self-contained conda-forge prefix for the ROS-free Kalibr build and runtime (macOS arm64 / x86_64,
+# also usable on Linux).  From algorithms/kalibr:
+#   conda env create -p ./.env -f rosfree/deps/environment.yml
+#   ./build_macos.sh
+# Update an existing prefix with `conda env update -p ./.env -f rosfree/deps/environment.yml --prune`.
+# conda-forge only: with the defaults channel, conda resolves libopencv/py-opencv 4.13 from pkgs/main,
+# whose libopencv_dnn misses a symbol of the libprotobuf it is resolved with (`import cv2` fails).
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  # build toolchain
+  - cmake>=3.16
+  - ninja
+  - pkg-config
+  - cxx-compiler
+  # C++ libraries
+  # 1.86: 1.84 needs an icu older than the libopencv 4.13 builds require; 1.89 and later drop the
+  # boost_system library that the Kalibr CMake asks for.
+  - libboost-devel=1.86
+  - libboost-python-devel=1.86
+  - eigen=3.4
+  - suitesparse=5.10      # 7.x splits CHOLMOD into separate packages the FindSuiteSparse module does not know
+  - libopencv=4.13.0=headless*   # the version ORBVI Studio ships (see the engine README, "OpenCV version")
+  - tbb-devel
+  - libblas
+  - liblapack
+  # Python runtime of the CLIs
+  - numpy>=1.24,<2
+  - scipy
+  - matplotlib>=3.6
+  - pyyaml
+  - py-opencv=4.13.0=headless*
+  - python-igraph
+  - pillow
+  - pycairo
+  - pip
+  - pip:
+      - -r requirements.txt

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hscalib-engine"
 version = "0.1.0"
-description = "Offline multi-camera / camera-LiDAR / VINS calibration job engine shared by ORBVI Studio and factory stations"
+description = "Multi-fisheye (TSCM), camera-LiDAR (FAST-Calib2) and stereo camera-IMU (Kalibr) calibration algorithms, ROS-free"
 readme = "README.md"
 license = { text = "MPL-2.0" }
 requires-python = ">=3.10"
@@ -16,3 +16,5 @@ packages = ["hscalib_core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Lets `pytest engine/tests` run from a consumer repository without installing the package.
+pythonpath = ["."]
